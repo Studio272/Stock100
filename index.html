@@ -1,0 +1,1806 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>ระบบนับสต็อกบาร์โค้ด | Stock Counter</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Google Fonts: Prompt & Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Prompt:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    
+    <!-- SheetJS (xlsx) for Excel Import/Export -->
+    <script src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
+    
+    <!-- HTML5-QRCode for Barcode Scanning -->
+    <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+
+    <!-- Phosphor Icons -->
+    <script src="https://unpkg.com/@phosphor-icons/web"></script>
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Prompt', 'Inter', 'sans-serif'],
+                        mono: ['Inter', 'monospace'],
+                    },
+                    colors: {
+                        brand: {
+                            50: '#eff6ff',
+                            100: '#dbeafe',
+                            500: '#3b82f6',
+                            600: '#2563eb',
+                            700: '#1d4ed8',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        body {
+            font-family: 'Prompt', 'Inter', sans-serif;
+            background-color: #f8fafc;
+            -webkit-tap-highlight-color: transparent;
+        }
+        /* Custom styling for html5-qrcode scanner container */
+        #reader {
+            width: 100% !important;
+            border: none !important;
+            border-radius: 0.75rem;
+            overflow: hidden;
+            background: #0f172a;
+        }
+        #reader video {
+            object-fit: cover !important;
+            border-radius: 0.75rem;
+        }
+        /* Hide default library ugly elements */
+        #reader__dashboard_section_csr span,
+        #reader__dashboard_section_swaplink,
+        #reader img[alt="Info icon"] {
+            display: none !important;
+        }
+        /* Laser scan line pulse animation */
+        @keyframes laserPulse {
+            0%, 100% { opacity: 0.85; transform: scaleX(0.98); }
+            50% { opacity: 0.35; transform: scaleX(1); }
+        }
+        .laser-guide {
+            animation: laserPulse 1.5s infinite ease-in-out;
+        }
+        /* Smooth pulse animation for scan feedback */
+        @keyframes flashSuccess {
+            0% { background-color: rgba(34, 197, 94, 0.25); }
+            100% { background-color: transparent; }
+        }
+        @keyframes flashError {
+            0% { background-color: rgba(239, 68, 68, 0.3); }
+            100% { background-color: transparent; }
+        }
+        .animate-flash-success {
+            animation: flashSuccess 0.6s ease-out;
+        }
+        .animate-flash-error {
+            animation: flashError 0.8s ease-out;
+        }
+        /* Hide scrollbar for clean horizontal tabs */
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+    </style>
+</head>
+<body class="text-slate-800 pb-24 select-none">
+
+    <!-- Top Header -->
+    <header class="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-sm">
+        <div class="max-w-lg mx-auto px-4 h-14 flex items-center justify-between">
+            <div class="flex items-center gap-2.5">
+                <div class="w-9 h-9 rounded-xl bg-brand-600 text-white flex items-center justify-center shadow-sm">
+                    <i class="ph-bold ph-barcode text-xl"></i>
+                </div>
+                <div>
+                    <h1 class="font-bold text-base leading-tight text-slate-900">StockCount Pro</h1>
+                    <p class="text-[11px] text-slate-500 leading-none mt-0.5 flex items-center gap-1" id="header-subtitle">
+                        <span id="sync-dot" class="w-2 h-2 rounded-full bg-amber-400 inline-block"></span>
+                        <span id="sync-status-text">กำลังเชื่อมต่อคลาวด์...</span>
+                    </p>
+                </div>
+            </div>
+            
+            <!-- Room Selector & Sound Toggle -->
+            <div class="flex items-center gap-1.5">
+                <button onclick="openRoomModal()" class="px-2.5 py-1.5 rounded-xl bg-brand-50 text-brand-700 border border-brand-200 hover:bg-brand-100 active:scale-95 transition flex items-center gap-1 text-xs font-semibold" title="เปลี่ยนห้องซิงค์ข้อมูล">
+                    <i class="ph-bold ph-users-three text-sm"></i>
+                    <span>ห้อง: <span id="current-room-badge" class="font-mono">MAIN</span></span>
+                </button>
+                <button id="btn-toggle-sound" onclick="toggleSound()" class="p-2 rounded-xl bg-slate-100 text-slate-700 hover:bg-slate-200 active:scale-95 transition flex items-center gap-1 text-xs font-medium" title="เปิด/ปิดเสียง">
+                    <i id="icon-sound" class="ph-fill ph-speaker-high text-base text-brand-600"></i>
+                    <span id="text-sound" class="hidden sm:inline">เปิดเสียง</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Custom Toast / Notification Banner -->
+    <div id="toast-container" class="fixed top-16 left-0 right-0 z-50 px-4 pointer-events-none flex justify-center">
+        <div id="toast-box" class="max-w-md w-full transform -translate-y-4 opacity-0 transition-all duration-300 rounded-2xl shadow-lg p-3.5 flex items-center gap-3 text-sm font-medium border">
+            <i id="toast-icon" class="ph-fill ph-info text-xl shrink-0"></i>
+            <span id="toast-message" class="flex-1">ข้อความแจ้งเตือน</span>
+        </div>
+    </div>
+
+    <!-- Main Content Container -->
+    <main class="max-w-lg mx-auto px-4 pt-4">
+
+        <!-- ==================== TAB 1: IMPORT EXCEL ==================== -->
+        <section id="tab-import" class="space-y-4">
+            <!-- Status Overview Card -->
+            <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm">
+                <div class="flex items-center justify-between mb-2">
+                    <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">สถานะฐานข้อมูลปัจจุบัน</span>
+                    <span id="db-status-badge" class="px-2.5 py-0.5 rounded-full text-xs font-medium bg-slate-100 text-slate-600">ยังไม่มีข้อมูล</span>
+                </div>
+                <div class="grid grid-cols-2 gap-3 mt-3">
+                    <div class="bg-slate-50 rounded-xl p-3 border border-slate-100">
+                        <div class="text-xs text-slate-500">รายการสินค้าในระบบ</div>
+                        <div class="text-2xl font-bold text-slate-800 mt-0.5"><span id="import-total-items">0</span> <span class="text-xs font-normal text-slate-500">รายการ</span></div>
+                    </div>
+                    <div class="bg-slate-50 rounded-xl p-3 border border-slate-100">
+                        <div class="text-xs text-slate-500">จำนวนชิ้นรวมในระบบ</div>
+                        <div class="text-2xl font-bold text-brand-600 mt-0.5"><span id="import-total-qty">0</span> <span class="text-xs font-normal text-slate-500">ชิ้น</span></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Upload Excel Area -->
+            <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-4">
+                <div>
+                    <h2 class="font-semibold text-base text-slate-900 flex items-center gap-2">
+                        <i class="ph-duotone ph-file-xls text-emerald-600 text-xl"></i>
+                        นำเข้ายอดคงเหลือจาก Excel / CSV
+                    </h2>
+                    <p class="text-xs text-slate-500 mt-1">
+                        ระบบจะอ่านข้อมูลตามตำแหน่งคอลัมน์ และซิงค์ไปยังมือถือพนักงานทุกเครื่องในห้อง <strong id="import-room-label" class="text-brand-600 font-mono">MAIN</strong> ทันที:
+                    </p>
+                    <div class="mt-2.5 grid grid-cols-3 gap-1.5 text-[11px] bg-slate-50 p-2.5 rounded-xl border border-slate-200/80">
+                        <div class="bg-white p-2 rounded-lg border border-slate-100 text-center">
+                            <span class="inline-block px-1.5 py-0.5 rounded bg-brand-100 text-brand-700 font-bold font-mono mb-1">คอลัมน์ B</span>
+                            <div class="font-semibold text-slate-800">Product</div>
+                            <div class="text-[10px] text-slate-400">รหัสบาร์โค้ด</div>
+                        </div>
+                        <div class="bg-white p-2 rounded-lg border border-slate-100 text-center">
+                            <span class="inline-block px-1.5 py-0.5 rounded bg-brand-100 text-brand-700 font-bold font-mono mb-1">คอลัมน์ C</span>
+                            <div class="font-semibold text-slate-800">ชื่อสินค้า</div>
+                            <div class="text-[10px] text-slate-400">รายละเอียด</div>
+                        </div>
+                        <div class="bg-white p-2 rounded-lg border border-slate-100 text-center">
+                            <span class="inline-block px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 font-bold font-mono mb-1">คอลัมน์ E</span>
+                            <div class="font-semibold text-slate-800">Stock คงเหลือ</div>
+                            <div class="text-[10px] text-slate-400">จำนวนในระบบ</div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Dropzone / File Input -->
+                <label for="excel-file-input" class="block border-2 border-dashed border-brand-300 bg-brand-50/50 hover:bg-brand-50 rounded-2xl p-6 text-center cursor-pointer transition active:scale-[0.99]">
+                    <div class="w-12 h-12 rounded-full bg-brand-100 text-brand-600 flex items-center justify-center mx-auto mb-3">
+                        <i class="ph-bold ph-upload-simple text-2xl"></i>
+                    </div>
+                    <div class="font-semibold text-sm text-brand-700">แตะเพื่อเลือกไฟล์ Excel (.xlsx, .xls, .csv)</div>
+                    <div class="text-xs text-slate-500 mt-1">อัปโหลดแล้วข้อมูลจะอัปเดตให้พนักงานทุกเครื่องเห็นตรงกันทันที</div>
+                    <input type="file" id="excel-file-input" accept=".xlsx, .xls, .csv" class="hidden" onchange="handleFileUpload(event)">
+                </label>
+
+                <!-- Helper Buttons: Template & Demo -->
+                <div class="grid grid-cols-2 gap-2.5 pt-1">
+                    <button onclick="downloadTemplate()" class="py-2.5 px-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium flex items-center justify-center gap-1.5 transition active:scale-95">
+                        <i class="ph-bold ph-download-simple text-base text-emerald-600"></i>
+                        โหลดไฟล์ตัวอย่าง
+                    </button>
+                    <button onclick="loadDemoData()" class="py-2.5 px-3 rounded-xl border border-brand-200 bg-brand-50 hover:bg-brand-100 text-brand-700 text-xs font-medium flex items-center justify-center gap-1.5 transition active:scale-95">
+                        <i class="ph-bold ph-sparkle text-base"></i>
+                        ใช้ข้อมูลจำลอง (Demo)
+                    </button>
+                </div>
+            </div>
+
+            <!-- Preview Imported Items -->
+            <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                <div class="px-4 py-3 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
+                    <h3 class="font-semibold text-sm text-slate-800">รายการสินค้าในระบบล่าสุด</h3>
+                    <button onclick="switchTab('scan')" id="btn-go-scan" class="hidden text-xs font-semibold text-brand-600 flex items-center gap-1">
+                        ไปหน้าสแกน <i class="ph-bold ph-arrow-right"></i>
+                    </button>
+                </div>
+                <div id="import-preview-list" class="divide-y divide-slate-100 max-h-64 overflow-y-auto">
+                    <div class="p-8 text-center text-slate-400 text-xs">
+                        ยังไม่มีข้อมูลสินค้า กรุณาอัปโหลดไฟล์ Excel หรือกด "ใช้ข้อมูลจำลอง"
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ==================== TAB 2: SCAN & COUNT ==================== -->
+        <section id="tab-scan" class="hidden space-y-4">
+            
+            <!-- Camera Scanner Box -->
+            <div class="bg-slate-900 rounded-2xl p-3 shadow-md relative overflow-hidden">
+                <!-- Scanner Header Controls -->
+                <div class="flex items-center justify-between mb-2.5 px-1 gap-2">
+                    <div class="flex items-center gap-2 min-w-0">
+                        <span id="camera-indicator" class="w-2.5 h-2.5 rounded-full bg-slate-500 shrink-0"></span>
+                        <span id="camera-status-text" class="text-xs font-medium text-slate-300 truncate">กล้องปิดอยู่</span>
+                    </div>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                        <!-- Zoom 1x / 2x Toggle Button -->
+                        <button id="btn-zoom" onclick="toggleZoom()" class="hidden px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-sky-400 text-xs font-bold flex items-center gap-1 border border-slate-700 active:scale-95 transition" title="ซูมกล้อง">
+                            <i class="ph-bold ph-magnifying-glass-plus"></i> <span id="btn-zoom-text">1x</span>
+                        </button>
+                        <!-- Flashlight Toggle Button -->
+                        <button id="btn-torch" onclick="toggleTorch()" class="hidden px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-amber-400 text-xs font-semibold flex items-center gap-1 border border-slate-700 active:scale-95 transition" title="เปิด/ปิดไฟฉาย">
+                            <i id="icon-torch" class="ph-fill ph-flashlight"></i> <span id="btn-torch-text">ไฟฉาย</span>
+                        </button>
+                        <!-- Start / Stop Camera Button -->
+                        <button id="btn-camera-toggle" onclick="toggleCamera()" class="px-3 py-1.5 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-xs font-semibold flex items-center gap-1.5 transition active:scale-95">
+                            <i class="ph-bold ph-camera"></i> <span id="btn-camera-text">เปิดกล้องสแกน</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Video Viewport -->
+                <div class="relative rounded-xl overflow-hidden bg-slate-950 min-h-[210px] flex items-center justify-center">
+                    <div id="reader" class="w-full"></div>
+
+                    <!-- 1D Barcode Center Laser Alignment Overlay (Visible when camera is active) -->
+                    <div id="scanner-overlay" class="hidden pointer-events-none absolute inset-0 flex flex-col items-center justify-center z-10">
+                        <!-- Horizontal Red Laser Guide Line -->
+                        <div class="w-[86%] h-[2px] bg-red-500 shadow-[0_0_10px_2px_rgba(239,68,68,0.85)] laser-guide rounded-full"></div>
+                        <!-- Consensus Verification Pill -->
+                        <div id="consensus-badge" class="hidden mt-3 px-2.5 py-0.5 rounded-full bg-slate-900/85 border border-amber-400/60 text-amber-300 text-[11px] font-medium backdrop-blur-xs">
+                            กำลังยืนยันรหัส...
+                        </div>
+                    </div>
+                    
+                    <!-- Placeholder when camera is off -->
+                    <div id="camera-placeholder" class="text-center p-6">
+                        <div class="w-14 h-14 rounded-2xl bg-slate-800/80 text-slate-400 flex items-center justify-center mx-auto mb-3 border border-slate-700">
+                            <i class="ph-duotone ph-barcode text-3xl text-brand-400"></i>
+                        </div>
+                        <p class="text-sm font-medium text-slate-300">กดปุ่ม "เปิดกล้องสแกน" ด้านบน</p>
+                        <p class="text-xs text-slate-500 mt-1">วางเส้นสีแดงพาดขวางแถบบาร์โค้ดแนวนอนเพื่อความแม่นยำ</p>
+                    </div>
+                </div>
+
+                <!-- Manual Barcode Input (For testing or damaged barcodes) -->
+                <form onsubmit="handleManualSubmit(event)" class="mt-3 flex gap-2">
+                    <div class="relative flex-1">
+                        <i class="ph-bold ph-keyboard absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"></i>
+                        <input type="text" id="manual-barcode-input" placeholder="พิมพ์หรือยิงบาร์โค้ดที่นี่..." 
+                            class="w-full bg-slate-800 text-white placeholder-slate-400 text-sm rounded-xl pl-9 pr-3 py-2.5 border border-slate-700 focus:outline-none focus:border-brand-500 font-mono">
+                    </div>
+                    <button type="submit" class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-sm shrink-0 active:scale-95 transition">
+                        ตกลง
+                    </button>
+                </form>
+            </div>
+
+            <!-- LIVE FEEDBACK CARD (Shows result of last scanned item) -->
+            <div id="feedback-card" class="bg-white rounded-2xl p-4 border-2 border-slate-200 shadow-sm transition-all duration-200">
+                <!-- Empty State -->
+                <div id="feedback-empty" class="text-center py-6 text-slate-400">
+                    <i class="ph-duotone ph-barcode text-4xl mb-2 text-slate-300"></i>
+                    <p class="text-sm font-medium text-slate-500">พร้อมสแกนสินค้า</p>
+                    <p class="text-xs mt-0.5">ยิงบาร์โค้ดเพื่อตรวจสอบยอดคงเหลือและนับสต็อก</p>
+                </div>
+
+                <!-- Active Scanned Item State -->
+                <div id="feedback-active" class="hidden space-y-3">
+                    <!-- Top Status Banner -->
+                    <div id="status-banner" class="rounded-xl px-3.5 py-2 flex items-center justify-between font-bold text-sm">
+                        <div class="flex items-center gap-2">
+                            <i id="status-icon" class="ph-fill ph-check-circle text-xl"></i>
+                            <span id="status-label">ครบพอดี (Match)</span>
+                        </div>
+                        <span id="status-diff-badge" class="text-xs px-2 py-0.5 rounded-md bg-white/80 font-mono">0</span>
+                    </div>
+
+                    <!-- Product Info -->
+                    <div>
+                        <div class="flex items-center justify-between gap-2">
+                            <span id="scan-barcode-display" class="text-xs font-mono font-semibold text-slate-500 bg-slate-100 px-2 py-0.5 rounded">8850000000000</span>
+                            <span id="scan-time-display" class="text-[11px] text-slate-400">เมื่อสักครู่</span>
+                        </div>
+                        <h3 id="scan-name-display" class="font-bold text-lg text-slate-900 mt-1 leading-snug">ชื่อสินค้า</h3>
+                    </div>
+
+                    <!-- System vs Counted Comparison Grid -->
+                    <div class="grid grid-cols-2 gap-3 pt-1">
+                        <!-- System Qty -->
+                        <div class="bg-slate-50 rounded-xl p-3 border border-slate-200/80 text-center">
+                            <div class="text-xs font-medium text-slate-500">ยอดในระบบ (System)</div>
+                            <div id="scan-sys-qty" class="text-3xl font-bold text-slate-700 mt-1 font-mono">0</div>
+                        </div>
+
+                        <!-- Counted Qty -->
+                        <div id="counted-box" class="bg-brand-50 rounded-xl p-3 border border-brand-200 text-center">
+                            <div class="text-xs font-medium text-brand-700">นับได้จริง (Counted)</div>
+                            <div id="scan-counted-qty" class="text-3xl font-bold text-brand-700 mt-1 font-mono">0</div>
+                        </div>
+                    </div>
+
+                    <!-- Quick Adjust Buttons (-1, Edit, +1) -->
+                    <div class="flex items-center gap-2 pt-1">
+                        <button onclick="adjustCurrentCount(-1)" class="flex-1 py-3 rounded-xl bg-slate-100 hover:bg-slate-200 active:scale-95 text-slate-700 font-bold text-lg flex items-center justify-center transition">
+                            <i class="ph-bold ph-minus"></i>
+                        </button>
+                        <button onclick="promptManualQty()" class="flex-1 py-3 rounded-xl bg-slate-100 hover:bg-slate-200 active:scale-95 text-slate-700 font-semibold text-xs flex items-center justify-center gap-1 transition">
+                            <i class="ph-bold ph-pencil-simple text-base"></i> ระบุจำนวน
+                        </button>
+                        <button onclick="adjustCurrentCount(1)" class="flex-1 py-3 rounded-xl bg-brand-600 hover:bg-brand-700 active:scale-95 text-white font-bold text-lg flex items-center justify-center shadow-sm transition">
+                            <i class="ph-bold ph-plus"></i>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Unknown Barcode Alert Box (Hidden by default) -->
+            <div id="unknown-alert-box" class="hidden bg-red-50 border-2 border-red-300 rounded-2xl p-4 space-y-3 shadow-sm">
+                <div class="flex items-start gap-3">
+                    <div class="w-10 h-10 rounded-xl bg-red-100 text-red-600 flex items-center justify-center shrink-0">
+                        <i class="ph-fill ph-warning-octagon text-2xl"></i>
+                    </div>
+                    <div class="flex-1">
+                        <h4 class="font-bold text-red-800 text-sm">ไม่พบบาร์โค้ดนี้ในระบบ!</h4>
+                        <p class="text-xs text-red-600 mt-0.5">รหัส: <span id="unknown-barcode-val" class="font-mono font-bold bg-white px-1.5 py-0.5 rounded border border-red-200"></span></p>
+                        <p class="text-xs text-red-700 mt-1">สินค้านี้ไม่มีอยู่ในไฟล์ Excel ที่นำเข้า กรุณาตรวจสอบหรือบันทึกแยกไว้</p>
+                    </div>
+                </div>
+                <div class="flex gap-2">
+                    <button onclick="dismissUnknownAlert()" class="flex-1 py-2 rounded-xl bg-white border border-red-200 text-red-700 text-xs font-semibold hover:bg-red-100 transition">
+                        ข้ามรายการนี้
+                    </button>
+                    <button onclick="recordUnknownItem()" class="flex-1 py-2 rounded-xl bg-red-600 text-white text-xs font-semibold hover:bg-red-700 transition shadow-sm">
+                        + บันทึกเป็นสินค้านอกระบบ
+                    </button>
+                </div>
+            </div>
+
+            <!-- Recent Scan History Mini List -->
+            <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                <div class="px-4 py-2.5 border-b border-slate-100 bg-slate-50/70 flex items-center justify-between">
+                    <span class="text-xs font-semibold text-slate-600">ประวัติการยิงล่าสุด (ซิงค์ทุกเครื่อง)</span>
+                    <span class="text-[11px] text-slate-400">10 รายการล่าสุด</span>
+                </div>
+                <div id="recent-scans-list" class="divide-y divide-slate-100 text-xs">
+                    <div class="p-4 text-center text-slate-400">ยังไม่มีประวัติการสแกน</div>
+                </div>
+            </div>
+
+        </section>
+
+        <!-- ==================== TAB 3: REPORT ==================== -->
+        <section id="tab-report" class="hidden space-y-4">
+            
+            <!-- Summary Metric Cards -->
+            <div class="grid grid-cols-2 gap-2.5">
+                <div class="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-sm">
+                    <div class="text-xs text-slate-500 flex items-center gap-1.5">
+                        <span class="w-2 h-2 rounded-full bg-emerald-500"></span> นับครบพอดี (Match)
+                    </div>
+                    <div class="text-2xl font-bold text-emerald-600 mt-1" id="rep-match-count">0</div>
+                </div>
+                <div class="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-sm">
+                    <div class="text-xs text-slate-500 flex items-center gap-1.5">
+                        <span class="w-2 h-2 rounded-full bg-amber-500"></span> ยังขาด (Short)
+                    </div>
+                    <div class="text-2xl font-bold text-amber-600 mt-1" id="rep-short-count">0</div>
+                </div>
+                <div class="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-sm">
+                    <div class="text-xs text-slate-500 flex items-center gap-1.5">
+                        <span class="w-2 h-2 rounded-full bg-red-500"></span> นับเกิน (Over)
+                    </div>
+                    <div class="text-2xl font-bold text-red-600 mt-1" id="rep-over-count">0</div>
+                </div>
+                <div class="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-sm">
+                    <div class="text-xs text-slate-500 flex items-center gap-1.5">
+                        <span class="w-2 h-2 rounded-full bg-purple-500"></span> นอกระบบ (Unknown)
+                    </div>
+                    <div class="text-2xl font-bold text-purple-600 mt-1" id="rep-unknown-count">0</div>
+                </div>
+            </div>
+
+            <!-- Action Buttons (Export & Reset) -->
+            <div class="flex gap-2.5">
+                <button onclick="exportReportExcel()" class="flex-1 py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-sm flex items-center justify-center gap-2 shadow-sm active:scale-95 transition">
+                    <i class="ph-bold ph-file-xls text-lg"></i>
+                    ส่งออกรายงาน Excel
+                </button>
+                <button onclick="confirmResetCounts()" class="py-3 px-3.5 rounded-xl bg-white border border-slate-200 hover:bg-red-50 hover:text-red-600 hover:border-red-200 text-slate-600 font-medium text-sm flex items-center justify-center transition active:scale-95" title="ล้างยอดนับใหม่">
+                    <i class="ph-bold ph-arrow-counter-clockwise text-lg"></i>
+                </button>
+            </div>
+
+            <!-- Filter Pills -->
+            <div class="flex gap-1.5 overflow-x-auto no-scrollbar pb-1">
+                <button onclick="setReportFilter('all')" id="filter-all" class="filter-btn px-3.5 py-1.5 rounded-full text-xs font-semibold bg-slate-800 text-white shrink-0 transition">
+                    ทั้งหมด
+                </button>
+                <button onclick="setReportFilter('discrepancy')" id="filter-discrepancy" class="filter-btn px-3.5 py-1.5 rounded-full text-xs font-semibold bg-white border border-slate-200 text-slate-600 shrink-0 transition">
+                    เฉพาะขาด/เกิน
+                </button>
+                <button onclick="setReportFilter('short')" id="filter-short" class="filter-btn px-3.5 py-1.5 rounded-full text-xs font-semibold bg-white border border-slate-200 text-slate-600 shrink-0 transition">
+                    ยังขาด
+                </button>
+                <button onclick="setReportFilter('over')" id="filter-over" class="filter-btn px-3.5 py-1.5 rounded-full text-xs font-semibold bg-white border border-slate-200 text-slate-600 shrink-0 transition">
+                    นับเกิน
+                </button>
+                <button onclick="setReportFilter('match')" id="filter-match" class="filter-btn px-3.5 py-1.5 rounded-full text-xs font-semibold bg-white border border-slate-200 text-slate-600 shrink-0 transition">
+                    ครบแล้ว
+                </button>
+                <button onclick="setReportFilter('unknown')" id="filter-unknown" class="filter-btn px-3.5 py-1.5 rounded-full text-xs font-semibold bg-white border border-slate-200 text-slate-600 shrink-0 transition">
+                    นอกระบบ
+                </button>
+            </div>
+
+            <!-- Report Table Card -->
+            <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left border-collapse">
+                        <thead>
+                            <tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-500 uppercase">
+                                <th class="py-3 px-3.5">สินค้า / บาร์โค้ด</th>
+                                <th class="py-3 px-2 text-right">ระบบ</th>
+                                <th class="py-3 px-2 text-right">นับได้</th>
+                                <th class="py-3 px-3.5 text-right">ผลต่าง</th>
+                            </tr>
+                        </thead>
+                        <tbody id="report-table-body" class="divide-y divide-slate-100 text-xs">
+                            <tr>
+                                <td colspan="4" class="py-8 text-center text-slate-400">ไม่มีข้อมูลรายงาน</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <!-- Custom Modal for Manual Qty Input, Room Switch, or Confirmation (No browser alert/confirm) -->
+    <div id="custom-modal" class="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs hidden items-center justify-center p-4">
+        <div class="bg-white rounded-2xl max-w-sm w-full p-5 shadow-xl space-y-4 transform transition-all">
+            <h3 id="modal-title" class="font-bold text-base text-slate-900">ระบุจำนวนที่นับได้</h3>
+            <p id="modal-desc" class="text-xs text-slate-500">กรอกจำนวนสินค้าทั้งหมดที่นับได้สำหรับรายการนี้</p>
+            
+            <div id="modal-input-container">
+                <input type="number" id="modal-qty-input" min="0" class="w-full text-center text-2xl font-bold font-mono py-3 rounded-xl border-2 border-brand-300 focus:border-brand-600 focus:outline-none text-slate-900" placeholder="0">
+            </div>
+
+            <div id="modal-text-container" class="hidden">
+                <input type="text" id="modal-room-input" maxlength="20" class="w-full text-center text-xl font-bold font-mono uppercase py-3 rounded-xl border-2 border-brand-300 focus:border-brand-600 focus:outline-none text-slate-900" placeholder="MAIN">
+            </div>
+
+            <div class="flex gap-2.5 pt-1">
+                <button onclick="closeModal()" class="flex-1 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-sm transition">
+                    ยกเลิก
+                </button>
+                <button id="modal-confirm-btn" class="flex-1 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-semibold text-sm transition">
+                    ยืนยัน
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Bottom Navigation Bar -->
+    <nav class="fixed bottom-0 left-0 right-0 bg-white border-t border-slate-200 z-40 pb-safe shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.03)]">
+        <div class="max-w-lg mx-auto grid grid-cols-3 h-16">
+            <button onclick="switchTab('import')" id="nav-import" class="nav-btn flex flex-col items-center justify-center gap-1 text-brand-600 font-semibold transition">
+                <i class="ph-fill ph-file-xls text-xl"></i>
+                <span class="text-[11px]">1. นำเข้าข้อมูล</span>
+            </button>
+            <button onclick="switchTab('scan')" id="nav-scan" class="nav-btn flex flex-col items-center justify-center gap-1 text-slate-400 hover:text-slate-600 font-medium transition relative">
+                <i class="ph-bold ph-barcode text-xl"></i>
+                <span class="text-[11px]">2. สแกนนับสต็อก</span>
+            </button>
+            <button onclick="switchTab('report')" id="nav-report" class="nav-btn flex flex-col items-center justify-center gap-1 text-slate-400 hover:text-slate-600 font-medium transition relative">
+                <div class="relative">
+                    <i class="ph-bold ph-chart-bar text-xl"></i>
+                    <span id="nav-badge-diff" class="hidden absolute -top-1 -right-2 w-2 h-2 rounded-full bg-red-500"></span>
+                </div>
+                <span class="text-[11px]">3. รายงานสรุป</span>
+            </button>
+        </div>
+    </nav>
+
+    <script type="module">
+        window.addEventListener('error', (e) => {
+            const m = e.message || '';
+            showToast(m.startsWith('Script error')
+                ? 'โหลดสคริปต์จากอินเทอร์เน็ตไม่สำเร็จ — เปิดไฟล์ผ่านเว็บ HTTPS บนเบราว์เซอร์จริง ไม่ใช่หน้า preview'
+                : 'ข้อผิดพลาด: ' + m, 'error');
+        });
+
+        // ==========================================
+        // 1. FIREBASE REAL-TIME SYNC & STATE MANAGEMENT
+        // ==========================================
+        // ★★★ วาง URL ของ Web App (Apps Script > Deploy) ตรงนี้ ★★★
+        const APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbx0MJ45kwSK-ijwsnSRz9xy7-zPqkpc-IMr7P8TgWmJUeNBK_W1976NvrZFayZxewqf/exec";
+        const backendOk = /^https:\/\/script\.google\.com\/macros\//.test(APPS_SCRIPT_URL);
+
+        let db = null;
+        let auth = null;
+        let currentUser = null;
+        let currentRoom = 'MAIN';
+
+        // Unsubscribe handlers for real-time listeners
+        let unsubItems = null;
+        let unsubUnknown = null;
+        let unsubMeta = null;
+
+        let appState = {
+            items: {},          // { "8850123": { barcode: "8850123", name: "สินค้า A", sysQty: 10, countedQty: 0 } }
+            unknownItems: {},   // { "9999999": { barcode: "9999999", countedQty: 1 } }
+            recentScans: [],    // [{ barcode, name, counted, sys, isUnknown, time }]
+            lastScannedBarcode: null,
+            soundEnabled: true
+        };
+
+        let currentTab = 'import';
+        let reportFilter = 'all';
+        let pendingUnknownBarcode = null;
+
+        // Scanner Variables (1D Linear Barcode Optimized)
+        let html5QrCode = null;
+        let isCameraRunning = false;
+        let isTorchOn = false;
+        let isZoomed2x = false;
+        let maxSupportedZoom = 2.0;
+        let lastConfirmedTime = 0;
+        let lastConfirmedCode = '';
+        const HAS_NATIVE_DETECTOR = 'BarcodeDetector' in window; // Android Chrome: เร็วมาก
+        const SCAN_COOLDOWN_MS = 1200; // Prevent accidental double-scans within 1.2s
+
+        // Consecutive 2-Frame Verification Buffer (Eliminates partial/misread 1D digits)
+        let candidateCode = '';
+        let candidateTimestamp = 0;
+        let consensusHideTimer = null;
+        const CONSENSUS_WINDOW_MS = 600; // Both consecutive reads must occur within 600ms
+
+
+        function hasValidCheckDigit(code) {
+            if (!/^\d+$/.test(code) || ![8, 12, 13].includes(code.length)) return false;
+            const d = code.split('').map(Number);
+            let sum = 0;
+            for (let i = d.length - 2, w = 3; i >= 0; i--, w = 4 - w) sum += d[i] * w;
+            return (10 - (sum % 10)) % 10 === d[d.length - 1];
+        }
+
+        // Sanitize barcode string so it is always a valid Firestore document ID
+        // Firestore Strict Public Paths (/artifacts/{appId}/public/data/{collectionName})
+        function setSyncStatus(state, text) {
+            const dot = document.getElementById('sync-dot');
+            const label = document.getElementById('sync-status-text');
+            label.textContent = text;
+            if (state === 'online') {
+                dot.className = 'w-2 h-2 rounded-full bg-emerald-500 inline-block animate-pulse';
+            } else if (state === 'error') {
+                dot.className = 'w-2 h-2 rounded-full bg-red-500 inline-block';
+            } else {
+                dot.className = 'w-2 h-2 rounded-full bg-amber-400 inline-block';
+            }
+        }
+
+        // ---------- Google Sheets (Apps Script) backend ----------
+        let lastVer = null, inflight = 0, flushTimer = null, pollTimer = null;
+        const newPending = () => ({ deltas: {}, sets: {}, unknown: {}, logs: [] });
+        let pending = newPending();
+        const hasPending = () => Object.keys(pending.deltas).length || Object.keys(pending.sets).length ||
+            Object.keys(pending.unknown).length || pending.logs.length;
+
+        async function api(action, payload = {}) {
+            const res = await fetch(APPS_SCRIPT_URL, {
+                method: 'POST',
+                headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                body: JSON.stringify({ action, room: currentRoom, ...payload })
+            });
+            const data = await res.json();
+            if (!data.ok) throw new Error(data.error || 'server error');
+            return data;
+        }
+
+        function queueDelta(b, d) {
+            if (b in pending.sets) pending.sets[b] = Math.max(0, pending.sets[b] + d);
+            else pending.deltas[b] = (pending.deltas[b] || 0) + d;
+            scheduleFlush();
+        }
+        function queueSet(b, v) { pending.sets[b] = v; delete pending.deltas[b]; scheduleFlush(); }
+        function scheduleFlush() { if (!flushTimer) flushTimer = setTimeout(flush, 1200); }
+
+        async function flush() {
+            flushTimer = null;
+            if (!hasPending()) return;
+            const batch = pending; pending = newPending(); inflight++;
+            try {
+                await api('apply', batch);
+            } catch (e) {
+                for (const b in batch.deltas) { if (b in pending.sets) pending.sets[b] += batch.deltas[b]; else pending.deltas[b] = (pending.deltas[b] || 0) + batch.deltas[b]; }
+                for (const b in batch.sets) if (!(b in pending.sets)) { pending.sets[b] = batch.sets[b]; delete pending.deltas[b]; }
+                for (const b in batch.unknown) pending.unknown[b] = (pending.unknown[b] || 0) + batch.unknown[b];
+                pending.logs = batch.logs.concat(pending.logs);
+                showToast('ส่งยอดไม่สำเร็จ จะลองใหม่อัตโนมัติ: ' + e.message, 'warning');
+            } finally { inflight--; }
+            if (hasPending()) scheduleFlush(); else poll(true);
+        }
+
+        async function poll(force = false) {
+            if (!backendOk) return;
+            if (!force && (document.hidden || inflight > 0 || hasPending())) return;
+            try {
+                const d = await api('state', { ver: force ? null : lastVer });
+                if (inflight > 0 || hasPending()) return;
+                setSyncStatus('online', `ออนไลน์ • ห้อง ${currentRoom} • Google Sheets`);
+                if (d.same) return;
+                lastVer = d.ver;
+                const items = {};
+                d.items.forEach(r => { items[String(r[0])] = { barcode: String(r[0]), name: String(r[1] || ''), sysQty: Number(r[2]) || 0, countedQty: Number(r[3]) || 0 }; });
+                const unk = {};
+                d.unknown.forEach(r => { unk[String(r[0])] = { barcode: String(r[0]), countedQty: Number(r[1]) || 0 }; });
+                appState.items = items; appState.unknownItems = unk; appState.recentScans = d.recent || [];
+                renderImportTab(); renderReportTab(); renderRecentScans();
+                if (appState.lastScannedBarcode && items[appState.lastScannedBarcode]) renderFeedbackCard(items[appState.lastScannedBarcode], false);
+                else if (Object.keys(items).length === 0) {
+                    document.getElementById('feedback-active').classList.add('hidden');
+                    document.getElementById('feedback-empty').classList.remove('hidden');
+                }
+            } catch (e) {
+                console.error(e);
+                setSyncStatus('error', 'เชื่อมต่อ Google Sheets ไม่ได้');
+            }
+        }
+
+        async function initFirebase() {
+            if (!backendOk) { setSyncStatus('error', 'ยังไม่ได้ตั้งค่า APPS_SCRIPT_URL'); return; }
+            db = true; currentUser = true;
+            subscribeToRoom(currentRoom);
+            pollTimer = setInterval(() => poll(false), 2500);
+        }
+        function subscribeToRoom(roomName) {
+            if (!backendOk) return;
+            if (hasPending()) flush(); // ส่งยอดค้างของห้องเดิมก่อนสลับห้อง
+            currentRoom = roomName;
+            lastVer = null;
+            appState.items = {}; appState.unknownItems = {}; appState.recentScans = [];
+            document.getElementById('current-room-badge').textContent = currentRoom;
+            document.getElementById('import-room-label').textContent = currentRoom;
+            setSyncStatus('connecting', `กำลังซิงค์ห้อง ${currentRoom}...`);
+            renderImportTab(); renderReportTab(); renderRecentScans();
+            poll(true);
+        }
+        function openRoomModal() {
+            const modal = document.getElementById('custom-modal');
+            document.getElementById('modal-title').textContent = 'เปลี่ยนห้องซิงค์ข้อมูล (Room)';
+            document.getElementById('modal-desc').textContent = 'พนักงานทุกคนที่อยู่ห้องเดียวกันจะเห็นยอด Stock และยอดสแกนร่วมกันแบบเรียลไทม์ (ค่าเริ่มต้น: MAIN)';
+            document.getElementById('modal-input-container').classList.add('hidden');
+            document.getElementById('modal-text-container').classList.remove('hidden');
+
+            const roomInput = document.getElementById('modal-room-input');
+            roomInput.value = currentRoom;
+
+            const confirmBtn = document.getElementById('modal-confirm-btn');
+            confirmBtn.onclick = () => {
+                const raw = roomInput.value.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+                const targetRoom = raw || 'MAIN';
+                closeModal();
+                if (targetRoom !== currentRoom) {
+                    appState.lastScannedBarcode = null;
+                    document.getElementById('feedback-active').classList.add('hidden');
+                    document.getElementById('feedback-empty').classList.remove('hidden');
+                    subscribeToRoom(targetRoom);
+                    showToast(`เปลี่ยนไปยังห้อง ${targetRoom} แล้ว`, 'success');
+                }
+            };
+
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+            setTimeout(() => roomInput.focus(), 100);
+        }
+
+        // ==========================================
+        // 2. WEB AUDIO API (SYNTHESIZED SOUND EFFECTS)
+        // ==========================================
+        let audioCtx = null;
+
+        function initAudio() {
+            if (!audioCtx) {
+                const AudioContext = window.AudioContext || window.webkitAudioContext;
+                audioCtx = new AudioContext();
+            }
+            if (audioCtx.state === 'suspended') {
+                audioCtx.resume();
+            }
+        }
+
+        function playTone(freq, type, duration, startTimeOffset = 0) {
+            if (!appState.soundEnabled) return;
+            try {
+                initAudio();
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                
+                osc.type = type;
+                osc.frequency.setValueAtTime(freq, audioCtx.currentTime + startTimeOffset);
+                
+                gain.gain.setValueAtTime(0.3, audioCtx.currentTime + startTimeOffset);
+                gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + startTimeOffset + duration);
+                
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                
+                osc.start(audioCtx.currentTime + startTimeOffset);
+                osc.stop(audioCtx.currentTime + startTimeOffset + duration);
+            } catch (e) {
+                console.warn("Audio play blocked:", e);
+            }
+        }
+
+        // Sound Profiles
+        function playBeepNormal() {
+            // Crisp single high beep (Item counted, still short)
+            playTone(1046.50, 'sine', 0.12, 0); // C6
+        }
+
+        function playBeepComplete() {
+            // Double cheerful chime (Item exact match!)
+            playTone(1046.50, 'sine', 0.1, 0);    // C6
+            playTone(1567.98, 'sine', 0.18, 0.11); // G6
+        }
+
+        function playBeepError() {
+            // Low buzz alert (Over count or Unknown barcode)
+            playTone(220, 'sawtooth', 0.25, 0);
+            playTone(180, 'sawtooth', 0.3, 0.15);
+        }
+
+        function toggleSound() {
+            appState.soundEnabled = !appState.soundEnabled;
+            if (appState.soundEnabled) {
+                initAudio();
+                playBeepNormal();
+            }
+            updateSoundUI();
+        }
+
+        function updateSoundUI() {
+            const icon = document.getElementById('icon-sound');
+            const text = document.getElementById('text-sound');
+            if (appState.soundEnabled) {
+                icon.className = 'ph-fill ph-speaker-high text-base text-brand-600';
+                text.textContent = 'เปิดเสียง';
+            } else {
+                icon.className = 'ph-fill ph-speaker-slash text-base text-slate-400';
+                text.textContent = 'ปิดเสียง';
+            }
+        }
+
+        // ==========================================
+        // 3. NAVIGATION & UI HELPERS
+        // ==========================================
+        function switchTab(tabName) {
+            currentTab = tabName;
+            
+            // Hide all sections
+            ['import', 'scan', 'report'].forEach(t => {
+                document.getElementById(`tab-${t}`).classList.add('hidden');
+                const navBtn = document.getElementById(`nav-${t}`);
+                navBtn.classList.remove('text-brand-600', 'font-semibold');
+                navBtn.classList.add('text-slate-400', 'font-medium');
+                const icon = navBtn.querySelector('i');
+                icon.className = icon.className.replace('ph-fill', 'ph-bold');
+            });
+
+            // Show active section
+            document.getElementById(`tab-${tabName}`).classList.remove('hidden');
+            const activeNav = document.getElementById(`nav-${tabName}`);
+            activeNav.classList.remove('text-slate-400', 'font-medium');
+            activeNav.classList.add('text-brand-600', 'font-semibold');
+            const activeIcon = activeNav.querySelector('i');
+            activeIcon.className = activeIcon.className.replace('ph-bold', 'ph-fill');
+
+            // Stop camera if leaving scan tab to save battery
+            if (tabName !== 'scan' && isCameraRunning) {
+                stopCamera();
+            }
+
+            if (tabName === 'report') {
+                renderReportTab();
+            }
+        }
+
+        let toastTimeout = null;
+        function showToast(message, type = 'info') {
+            const box = document.getElementById('toast-box');
+            const msgEl = document.getElementById('toast-message');
+            const iconEl = document.getElementById('toast-icon');
+
+            msgEl.textContent = message;
+            
+            // Reset styles
+            box.className = 'max-w-md w-full transform transition-all duration-300 rounded-2xl shadow-lg p-3.5 flex items-center gap-3 text-sm font-medium border ';
+            
+            if (type === 'success') {
+                box.classList.add('bg-emerald-600', 'text-white', 'border-emerald-500');
+                iconEl.className = 'ph-fill ph-check-circle text-xl shrink-0';
+            } else if (type === 'error') {
+                box.classList.add('bg-red-600', 'text-white', 'border-red-500');
+                iconEl.className = 'ph-fill ph-warning-circle text-xl shrink-0';
+            } else if (type === 'warning') {
+                box.classList.add('bg-amber-500', 'text-white', 'border-amber-400');
+                iconEl.className = 'ph-fill ph-warning text-xl shrink-0';
+            } else {
+                box.classList.add('bg-slate-800', 'text-white', 'border-slate-700');
+                iconEl.className = 'ph-fill ph-info text-xl shrink-0';
+            }
+
+            // Animate in
+            requestAnimationFrame(() => {
+                box.classList.remove('-translate-y-4', 'opacity-0');
+                box.classList.add('translate-y-0', 'opacity-100');
+            });
+
+            clearTimeout(toastTimeout);
+            toastTimeout = setTimeout(() => {
+                box.classList.remove('translate-y-0', 'opacity-100');
+                box.classList.add('-translate-y-4', 'opacity-0');
+            }, 3000);
+        }
+
+        // ==========================================
+        // 4. TAB 1: EXCEL IMPORT (COLUMNS B, C, E) & CLOUD UPLOAD
+        // ==========================================
+        function handleFileUpload(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            if (typeof XLSX === 'undefined') {
+                showToast('โหลดตัวอ่าน Excel (SheetJS) ไม่สำเร็จ — ตรวจอินเทอร์เน็ต/เปิดผ่าน HTTPS', 'error');
+                event.target.value = '';
+                return;
+            }
+
+            const reader = new FileReader();
+            reader.onload = async function(e) {
+                try {
+                    const data = new Uint8Array(e.target.result);
+                    const workbook = XLSX.read(data, { type: 'array' });
+                    const firstSheetName = workbook.SheetNames[0];
+                    const worksheet = workbook.Sheets[firstSheetName];
+                    
+                    // Read as 2D array so Column A=0, Column B=1, Column C=2, Column D=3, Column E=4
+                    const matrixRows = XLSX.utils.sheet_to_json(worksheet, { header: 1, defval: "" });
+
+                    if (matrixRows.length === 0) {
+                        showToast('ไม่พบข้อมูลในไฟล์ Excel', 'error');
+                        return;
+                    }
+
+                    await processImportedMatrix(matrixRows);
+                } catch (err) {
+                    console.error(err);
+                    showToast('เกิดข้อผิดพลาดในการอ่านไฟล์ กรุณาตรวจสอบรูปแบบไฟล์', 'error');
+                }
+                event.target.value = ''; // Reset input
+            };
+            reader.readAsArrayBuffer(file);
+        }
+
+        async function processImportedMatrix(matrixRows) {
+            const newItems = {};
+            let validCount = 0;
+
+            matrixRows.forEach((row, idx) => {
+                if (!Array.isArray(row)) return;
+
+                // Strictly map columns:
+                // Column B (index 1) = Product / Barcode
+                // Column C (index 2) = ชื่อสินค้า (Product Name)
+                // Column E (index 4) = จำนวนสินค้าคงเหลือใน Stock (System Qty)
+                const rawBarcode = row[1] !== undefined ? String(row[1]).trim() : '';
+                const rawName = row[2] !== undefined ? String(row[2]).trim() : '';
+                const rawQty = row[4] !== undefined ? row[4] : '';
+
+                if (!rawBarcode) return;
+
+                // Automatically skip header row (e.g., row 0 has text headers like 'Product', 'Barcode', 'จำนวน', 'Stock')
+                const lowerB = rawBarcode.toLowerCase();
+                const lowerC = rawName.toLowerCase();
+                const lowerE = String(rawQty).trim().toLowerCase();
+                const headerKeywords = ['product', 'barcode', 'code', 'sku', 'บาร์โค้ด', 'รหัสสินค้า', 'รหัสบาร์โค้ด', 'ชื่อสินค้า', 'จำนวน', 'คงเหลือ', 'stock', 'qty', 'quantity'];
+
+                if ((
+                    headerKeywords.includes(lowerB) ||
+                    headerKeywords.includes(lowerC) ||
+                    headerKeywords.includes(lowerE) ||
+                    (rawQty !== '' && isNaN(Number(String(rawQty).replace(/,/g, ''))))
+                )) {
+                    return; // Skip header row
+                }
+
+                // Parse numeric stock quantity from Column E
+                const cleanedQtyStr = String(rawQty).replace(/,/g, '').trim();
+                const parsedQty = cleanedQtyStr === '' ? 0 : (parseInt(cleanedQtyStr, 10) || 0);
+
+                // If duplicate Product/Barcode exists in file, sum the stock quantity
+                if (newItems[rawBarcode]) {
+                    newItems[rawBarcode].sysQty += parsedQty;
+                } else {
+                    newItems[rawBarcode] = {
+                        barcode: rawBarcode,
+                        name: rawName || `สินค้า ${rawBarcode}`,
+                        sysQty: parsedQty,
+                        countedQty: 0
+                    };
+                }
+                validCount++;
+            });
+
+            if (validCount === 0) {
+                showToast('ไม่พบข้อมูลรหัสสินค้าในคอลัมน์ B กรุณาตรวจสอบไฟล์', 'error');
+                return;
+            }
+
+            if (!db || !currentUser) {
+                showToast(backendOk ? 'กำลังเชื่อมต่อ Google Sheets กรุณารอสักครู่' : 'ยังไม่ได้ตั้งค่า APPS_SCRIPT_URL ในไฟล์', 'warning');
+                return;
+            }
+
+            showToast('กำลังอัปโหลดข้อมูลไป Google Sheets...', 'info');
+            try {
+                pending = newPending();
+                await api('upload', { rows: Object.values(newItems).map(i => [i.barcode, i.name, i.sysQty]) });
+                appState.lastScannedBarcode = null;
+                document.getElementById('feedback-active').classList.add('hidden');
+                document.getElementById('feedback-empty').classList.remove('hidden');
+                document.getElementById('unknown-alert-box').classList.add('hidden');
+                await poll(true);
+                showToast(`อัปโหลดสำเร็จ ${Object.keys(newItems).length} รายการ! ทุกเครื่องเห็นข้อมูลตรงกัน`, 'success');
+            } catch (err) {
+                console.error(err);
+                showToast('อัปโหลดไม่สำเร็จ: ' + err.message + ' (ตรวจ URL และสิทธิ์ Anyone ของ Web App)', 'error');
+            }
+        }
+
+        async function loadDemoData() {
+            // Matrix matching Columns A (No), B (Product/Barcode), C (ชื่อสินค้า), D (หน่วย), E (จำนวนคงเหลือใน Stock)
+            const demoMatrix = [
+                ['ลำดับ', 'Product (บาร์โค้ด)', 'ชื่อสินค้า', 'หน่วย', 'จำนวนคงเหลือใน Stock'],
+                [1, '8850999320015', 'น้ำดื่มคริสตัล 600 มล.', 'ขวด', 10],
+                [2, '8851959132012', 'เลย์ รสมันฝรั่งแท้ 48 กรัม', 'ซอง', 5],
+                [3, '8850123456789', 'กาแฟกระป๋อง เบอร์ดี้ โรบัสต้า', 'กระป๋อง', 24],
+                [4, '8858891300117', 'บะหมี่กึ่งสำเร็จรูป มาม่าต้มยำกุ้ง', 'ซอง', 30],
+                [5, '123456', 'สินค้าทดสอบสั้น (รหัส 123456)', 'ชิ้น', 3]
+            ];
+            await processImportedMatrix(demoMatrix);
+        }
+
+        function downloadTemplate() {
+            // Exact Column Layout: Col A = No, Col B = Product, Col C = ชื่อสินค้า, Col D = หน่วย, Col E = จำนวนคงเหลือใน Stock
+            const wsData = [
+                ['ลำดับ (A)', 'Product (คอลัมน์ B)', 'ชื่อสินค้า (คอลัมน์ C)', 'หน่วย (D)', 'จำนวนคงเหลือใน Stock (คอลัมน์ E)'],
+                [1, '8850999320015', 'น้ำดื่มคริสตัล 600 มล.', 'ขวด', 10],
+                [2, '8851959132012', 'เลย์ รสมันฝรั่งแท้ 48 กรัม', 'ซอง', 5],
+                [3, '8850123456789', 'กาแฟกระป๋อง เบอร์ดี้ โรบัสต้า', 'กระป๋อง', 24]
+            ];
+            const wb = XLSX.utils.book_new();
+            const ws = XLSX.utils.aoa_to_sheet(wsData);
+            ws['!cols'] = [{ wch: 12 }, { wch: 22 }, { wch: 35 }, { wch: 12 }, { wch: 28 }];
+            XLSX.utils.book_append_sheet(wb, ws, 'StockTemplate');
+            XLSX.writeFile(wb, 'Template_Stock_Col_B_C_E.xlsx');
+        }
+
+        // แสดงผล นับ/ระบบ เช่น 10/10 ครบ, 11/10 เกิน +1, 8/10 ขาด -2
+        function countBadge(item) {
+            const c = item.countedQty, sy = item.sysQty, d = c - sy;
+            if (d === 0) return `<span class="text-xs font-bold font-mono px-2 py-1 rounded-lg bg-emerald-100 text-emerald-700">${c}/${sy} ครบ</span>`;
+            if (d > 0) return `<span class="text-xs font-bold font-mono px-2 py-1 rounded-lg bg-red-100 text-red-700">${c}/${sy} เกิน +${d}</span>`;
+            return `<span class="text-xs font-bold font-mono px-2 py-1 rounded-lg bg-amber-100 text-amber-700">${c}/${sy} ขาด ${d}</span>`;
+        }
+
+        function renderImportTab() {
+            const itemsArr = Object.values(appState.items);
+            const totalItems = itemsArr.length;
+            const totalQty = itemsArr.reduce((sum, item) => sum + item.sysQty, 0);
+
+            document.getElementById('import-total-items').textContent = totalItems.toLocaleString();
+            document.getElementById('import-total-qty').textContent = totalQty.toLocaleString();
+
+            const badge = document.getElementById('db-status-badge');
+            const goScanBtn = document.getElementById('btn-go-scan');
+            const listEl = document.getElementById('import-preview-list');
+
+            if (totalItems > 0) {
+                badge.textContent = `ซิงค์ออนไลน์ (${totalItems} รายการ)`;
+                badge.className = 'px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-700';
+                goScanBtn.classList.remove('hidden');
+
+                listEl.innerHTML = itemsArr.slice(0, 300).map(item => `
+                    <div class="px-4 py-2.5 flex items-center justify-between gap-3">
+                        <div class="min-w-0 flex-1">
+                            <div class="font-medium text-xs text-slate-800 truncate">${escapeHtml(item.name)}</div>
+                            <div class="text-[11px] font-mono text-slate-400">B: ${escapeHtml(item.barcode)}</div>
+                        </div>
+                        <div class="text-right shrink-0">${countBadge(item)}</div>
+                    </div>
+                `).join('');
+            } else {
+                badge.textContent = 'ยังไม่มีข้อมูล';
+                badge.className = 'px-2.5 py-0.5 rounded-full text-xs font-medium bg-slate-100 text-slate-600';
+                goScanBtn.classList.add('hidden');
+                listEl.innerHTML = `<div class="p-8 text-center text-slate-400 text-xs">ยังไม่มีข้อมูลสินค้า กรุณาอัปโหลดไฟล์ Excel (คอลัมน์ B, C, E) หรือกด "ใช้ข้อมูลจำลอง"</div>`;
+            }
+        }
+        async function processScannedBarcode(barcode) {
+            if (!backendOk || !db) { playBeepError(); showToast('ยังไม่ได้ตั้งค่า/เชื่อมต่อ Google Sheets', 'warning'); return; }
+            if (Object.keys(appState.items).length === 0) {
+                playBeepError(); showToast('กรุณานำเข้าข้อมูลสินค้าในแท็บ 1 ก่อนเริ่มสแกน', 'warning'); return;
+            }
+            const item = findMatchingItem(barcode);
+            if (item) {
+                document.getElementById('unknown-alert-box').classList.add('hidden');
+                pendingUnknownBarcode = null;
+                item.countedQty += 1;
+                appState.lastScannedBarcode = item.barcode;
+                if (item.countedQty === item.sysQty) playBeepComplete();
+                else if (item.countedQty > item.sysQty) playBeepError();
+                else playBeepNormal();
+                renderFeedbackCard(item, true);
+                queueDelta(item.barcode, 1);
+                pushGlobalRecentScan(item.barcode, item.name, item.countedQty, item.sysQty, false);
+            } else {
+                playBeepError();
+                if (navigator.vibrate) navigator.vibrate([100, 50, 100]);
+                pendingUnknownBarcode = barcode;
+                document.getElementById('unknown-barcode-val').textContent = barcode;
+                document.getElementById('unknown-alert-box').classList.remove('hidden');
+                const card = document.getElementById('feedback-card');
+                card.classList.remove('animate-flash-error'); void card.offsetWidth; card.classList.add('animate-flash-error');
+                pushGlobalRecentScan(barcode, 'ไม่พบในระบบ (Unknown)', 1, 0, true);
+            }
+        }
+        async function adjustCurrentCount(delta) {
+            if (!appState.lastScannedBarcode || !db) return;
+            const item = appState.items[appState.lastScannedBarcode];
+            if (!item || (delta < 0 && item.countedQty <= 0)) return;
+            item.countedQty = Math.max(0, item.countedQty + delta);
+            if (delta > 0) {
+                if (item.countedQty === item.sysQty) playBeepComplete();
+                else if (item.countedQty > item.sysQty) playBeepError();
+                else playBeepNormal();
+            }
+            renderFeedbackCard(item, false);
+            queueDelta(item.barcode, delta);
+        }
+        function promptManualQty() {
+            if (!appState.lastScannedBarcode || !db) return;
+            const item = appState.items[appState.lastScannedBarcode];
+            if (!item) return;
+            const modal = document.getElementById('custom-modal');
+            document.getElementById('modal-title').textContent = `ระบุจำนวน: ${item.name}`;
+            document.getElementById('modal-desc').textContent = `ยอดในระบบคือ ${item.sysQty} ชิ้น กรอกจำนวนทั้งหมดที่นับได้จริง:`;
+            document.getElementById('modal-input-container').classList.remove('hidden');
+            document.getElementById('modal-text-container').classList.add('hidden');
+            const input = document.getElementById('modal-qty-input');
+            input.value = item.countedQty;
+            document.getElementById('modal-confirm-btn').onclick = () => {
+                const val = parseInt(input.value, 10);
+                if (!isNaN(val) && val >= 0) {
+                    item.countedQty = val;
+                    if (val === item.sysQty) playBeepComplete(); else if (val > item.sysQty) playBeepError(); else playBeepNormal();
+                    renderFeedbackCard(item, true);
+                    queueSet(item.barcode, val);
+                    pushGlobalRecentScan(item.barcode, item.name, val, item.sysQty, false);
+                }
+                closeModal();
+            };
+            modal.classList.remove('hidden'); modal.classList.add('flex');
+            setTimeout(() => input.focus(), 100);
+        }
+        function closeModal() {
+            const modal = document.getElementById('custom-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+            document.getElementById('modal-text-container').classList.add('hidden');
+        }
+
+        // Unknown Barcode Actions
+        function dismissUnknownAlert() {
+            document.getElementById('unknown-alert-box').classList.add('hidden');
+            pendingUnknownBarcode = null;
+        }
+
+        async function recordUnknownItem() {
+            if (!pendingUnknownBarcode || !db) return;
+            const code = pendingUnknownBarcode;
+            dismissUnknownAlert();
+            pending.unknown[code] = (pending.unknown[code] || 0) + 1;
+            const u = appState.unknownItems[code] || (appState.unknownItems[code] = { barcode: code, countedQty: 0 });
+            u.countedQty += 1;
+            scheduleFlush();
+            showToast(`บันทึกบาร์โค้ดนอกระบบ ${code} แล้ว`, 'info');
+        }
+        function pushGlobalRecentScan(barcode, name, counted, sys, isUnknown = false) {
+            const time = new Date().toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+            const entry = { barcode, name, counted, sys, isUnknown, time };
+            appState.recentScans = [entry, ...appState.recentScans].slice(0, 10);
+            pending.logs.push(entry);
+            renderRecentScans();
+            scheduleFlush();
+        }
+        // ==========================================
+        // 5. TAB 2: 1D BARCODE SCANNING & COUNTING LOGIC
+        // ==========================================
+        async function toggleCamera() {
+            initAudio(); // Unlock audio context on user interaction
+            if (isCameraRunning) {
+                await stopCamera();
+            } else {
+                await startCamera();
+            }
+        }
+
+        async function startCamera() {
+            const placeholder = document.getElementById('camera-placeholder');
+            const statusText = document.getElementById('camera-status-text');
+            const indicator = document.getElementById('camera-indicator');
+            const btnText = document.getElementById('btn-camera-text');
+            const btnToggle = document.getElementById('btn-camera-toggle');
+
+            try {
+                // 1. Restrict formatsToSupport to 1D Barcodes Only & enable native BarcodeDetector
+                if (!html5QrCode) {
+                    const formats1D = [
+                        Html5QrcodeSupportedFormats.EAN_13,
+                        Html5QrcodeSupportedFormats.EAN_8,
+                        Html5QrcodeSupportedFormats.CODE_128,
+                        Html5QrcodeSupportedFormats.CODE_39,
+                        Html5QrcodeSupportedFormats.CODE_93,
+                        Html5QrcodeSupportedFormats.UPC_A,
+                        Html5QrcodeSupportedFormats.UPC_E,
+                        Html5QrcodeSupportedFormats.ITF,
+                        Html5QrcodeSupportedFormats.CODABAR
+                    ];
+                    html5QrCode = new Html5Qrcode("reader", {
+                        formatsToSupport: formats1D,
+                        experimentalFeatures: {
+                            useBarCodeDetectorIfSupported: true
+                        },
+                        verbose: false
+                    });
+                }
+
+                placeholder.classList.add('hidden');
+                statusText.textContent = 'กำลังเปิดกล้อง...';
+
+                // 2. High-Resolution Camera & Continuous Autofocus
+                const videoConstraints = {
+                    facingMode: "environment",
+                    width: { min: 640, ideal: 1920 },
+                    height: { min: 480, ideal: 1080 },
+                    advanced: [{ focusMode: "continuous" }]
+                };
+
+                // 3. Responsive 1D Scan Box
+                const config = {
+                    fps: HAS_NATIVE_DETECTOR ? 30 : 15,
+                    disableFlip: true, // บาร์โค้ดแท่งไม่ต้องลองกลับด้าน -> ถอดรหัสเร็วขึ้น 2 เท่า
+                    qrbox: (viewfinderWidth, viewfinderHeight) => ({
+                        width: Math.floor(viewfinderWidth * 0.92),
+                        height: Math.max(90, Math.min(170, Math.floor(viewfinderHeight * 0.5)))
+                    })
+                };
+
+                await html5QrCode.start(
+                    videoConstraints,
+                    config,
+                    onScanSuccess,
+                    () => {} // Ignore frame-by-frame non-match errors
+                );
+
+                isCameraRunning = true;
+                isTorchOn = false;
+                isZoomed2x = false;
+                candidateCode = '';
+
+                // Show center laser guide overlay
+                document.getElementById('scanner-overlay').classList.remove('hidden');
+
+                statusText.textContent = 'กำลังสแกน 1D...';
+                indicator.className = 'w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse shrink-0';
+                btnText.textContent = 'ปิดกล้อง';
+                btnToggle.classList.replace('bg-brand-600', 'bg-red-600');
+                btnToggle.classList.replace('hover:bg-brand-500', 'hover:bg-red-500');
+
+                // Check hardware capabilities (Torch & Zoom)
+                setupCameraHardwareControls();
+
+            } catch (err) {
+                console.error("Camera start error:", err);
+                placeholder.classList.remove('hidden');
+                document.getElementById('scanner-overlay').classList.add('hidden');
+                statusText.textContent = 'ไม่สามารถเปิดกล้องได้';
+                indicator.className = 'w-2.5 h-2.5 rounded-full bg-red-500 shrink-0';
+                showToast('ไม่สามารถเข้าถึงกล้องได้ (ต้องใช้งานผ่าน HTTPS หรืออนุญาตสิทธิ์กล้อง)', 'error');
+            }
+        }
+
+        // 5. Inspect camera track capabilities for Torch & Zoom buttons
+        function setupCameraHardwareControls() {
+            const torchBtn = document.getElementById('btn-torch');
+            const zoomBtn = document.getElementById('btn-zoom');
+            torchBtn.classList.add('hidden');
+            zoomBtn.classList.add('hidden');
+
+            try {
+                const capabilities = html5QrCode.getRunningTrackCapabilities();
+                if (!capabilities) return;
+
+                // Torch capability check
+                if (capabilities.torch) {
+                    torchBtn.classList.remove('hidden');
+                    updateTorchUI();
+                }
+
+                // Zoom capability check
+                if (capabilities.zoom && capabilities.zoom.max > 1) {
+                    maxSupportedZoom = Math.min(2.0, capabilities.zoom.max);
+                    zoomBtn.classList.remove('hidden');
+                    updateZoomUI();
+                }
+            } catch (e) {
+                console.warn("Track capabilities inspection not supported:", e);
+            }
+        }
+
+        async function toggleTorch() {
+            if (!html5QrCode || !isCameraRunning) return;
+            try {
+                isTorchOn = !isTorchOn;
+                await html5QrCode.applyVideoConstraints({
+                    advanced: [{ torch: isTorchOn }]
+                });
+                updateTorchUI();
+            } catch (err) {
+                isTorchOn = false;
+                console.error("Torch toggle failed:", err);
+                showToast('อุปกรณ์นี้ไม่รองรับการเปิดไฟฉายขณะสแกน', 'warning');
+            }
+        }
+
+        function updateTorchUI() {
+            const btn = document.getElementById('btn-torch');
+            const icon = document.getElementById('icon-torch');
+            const text = document.getElementById('btn-torch-text');
+            if (isTorchOn) {
+                btn.classList.remove('bg-slate-800', 'text-amber-400', 'border-slate-700');
+                btn.classList.add('bg-amber-400', 'text-slate-900', 'border-amber-300');
+                icon.className = 'ph-fill ph-flashlight text-slate-900';
+                text.textContent = 'เปิดไฟอยู่';
+            } else {
+                btn.classList.remove('bg-amber-400', 'text-slate-900', 'border-amber-300');
+                btn.classList.add('bg-slate-800', 'text-amber-400', 'border-slate-700');
+                icon.className = 'ph-fill ph-flashlight';
+                text.textContent = 'ไฟฉาย';
+            }
+        }
+
+        async function toggleZoom() {
+            if (!html5QrCode || !isCameraRunning) return;
+            try {
+                isZoomed2x = !isZoomed2x;
+                const targetZoom = isZoomed2x ? maxSupportedZoom : 1.0;
+                await html5QrCode.applyVideoConstraints({
+                    advanced: [{ zoom: targetZoom }]
+                });
+                updateZoomUI();
+            } catch (err) {
+                isZoomed2x = false;
+                console.error("Zoom toggle failed:", err);
+                showToast('ไม่สามารถปรับซูมกล้องได้', 'warning');
+            }
+        }
+
+        function updateZoomUI() {
+            const btn = document.getElementById('btn-zoom');
+            const text = document.getElementById('btn-zoom-text');
+            if (isZoomed2x) {
+                btn.classList.remove('bg-slate-800', 'text-sky-400', 'border-slate-700');
+                btn.classList.add('bg-sky-500', 'text-white', 'border-sky-400');
+                text.textContent = `${maxSupportedZoom}x`;
+            } else {
+                btn.classList.remove('bg-sky-500', 'text-white', 'border-sky-400');
+                btn.classList.add('bg-slate-800', 'text-sky-400', 'border-slate-700');
+                text.textContent = '1x';
+            }
+        }
+
+        async function stopCamera() {
+            if (!html5QrCode || !isCameraRunning) return;
+            try {
+                // Turn off torch cleanly before stopping
+                if (isTorchOn) {
+                    try {
+                        await html5QrCode.applyVideoConstraints({ advanced: [{ torch: false }] });
+                    } catch (_) {}
+                }
+                await html5QrCode.stop();
+                isCameraRunning = false;
+                isTorchOn = false;
+                isZoomed2x = false;
+                candidateCode = '';
+                
+                document.getElementById('camera-placeholder').classList.remove('hidden');
+                document.getElementById('scanner-overlay').classList.add('hidden');
+                document.getElementById('consensus-badge').classList.add('hidden');
+                document.getElementById('camera-status-text').textContent = 'กล้องปิดอยู่';
+                document.getElementById('camera-indicator').className = 'w-2.5 h-2.5 rounded-full bg-slate-500 shrink-0';
+                document.getElementById('btn-camera-text').textContent = 'เปิดกล้องสแกน';
+                
+                const btnToggle = document.getElementById('btn-camera-toggle');
+                btnToggle.classList.replace('bg-red-600', 'bg-brand-600');
+                btnToggle.classList.replace('hover:bg-red-500', 'hover:bg-brand-500');
+                document.getElementById('btn-torch').classList.add('hidden');
+                document.getElementById('btn-zoom').classList.add('hidden');
+            } catch (err) {
+                console.error("Stop camera error:", err);
+            }
+        }
+
+        // 4. 2-Frame Consensus Verification (Anti-Misread Filter)
+        function onScanSuccess(decodedText) {
+            const cleanCode = String(decodedText).trim();
+            if (!cleanCode) return;
+
+            const now = Date.now();
+            const consensusBadge = document.getElementById('consensus-badge');
+
+            // Cooldown check to prevent scanning the exact same barcode repeatedly within 1.2s
+            if (cleanCode === lastConfirmedCode && (now - lastConfirmedTime) < SCAN_COOLDOWN_MS) {
+                return;
+            }
+
+            // Require 2 consecutive identical reads within 500ms before accepting
+            // EAN/UPC ที่ check digit ถูกต้อง = เชื่อถือได้ ยอมรับทันที (อ่านครั้งเดียว) ส่วน Code128/39 ฯลฯ ยืนยัน 2 ครั้ง
+            if (hasValidCheckDigit(cleanCode) || (cleanCode === candidateCode && (now - candidateTimestamp) <= CONSENSUS_WINDOW_MS)) {
+                // Consensus achieved! Reset candidate state and process scan
+                candidateCode = '';
+                candidateTimestamp = 0;
+                clearTimeout(consensusHideTimer);
+                consensusBadge.classList.add('hidden');
+
+                lastConfirmedCode = cleanCode;
+                lastConfirmedTime = now;
+
+                // Vibrate phone if supported
+                if (navigator.vibrate) {
+                    navigator.vibrate(80);
+                }
+
+                processScannedBarcode(cleanCode);
+            } else {
+                // First frame read: store as candidate and wait for 2nd confirming frame
+                candidateCode = cleanCode;
+                candidateTimestamp = now;
+
+                consensusBadge.classList.remove('hidden');
+                clearTimeout(consensusHideTimer);
+                consensusHideTimer = setTimeout(() => {
+                    consensusBadge.classList.add('hidden');
+                }, CONSENSUS_WINDOW_MS);
+            }
+        }
+
+        function handleManualSubmit(e) {
+            e.preventDefault();
+            initAudio();
+            const input = document.getElementById('manual-barcode-input');
+            const code = input.value.trim();
+            if (!code) return;
+            
+            processScannedBarcode(code);
+            input.value = '';
+        }
+
+        // 6. Input Normalization & Leading Zero UPC-A / EAN-13 Fallback Lookup
+        function findMatchingItem(rawBarcode) {
+            const hit = findMatchingItemBase(rawBarcode);
+            if (hit) return hit;
+            const norm = (t) => /^\d+$/.test(t) ? t.replace(/^0+/, '') : t.toUpperCase();
+            const target = norm(String(rawBarcode).trim());
+            for (const k in appState.items) {
+                if (norm(k) === target) return appState.items[k];
+            }
+            return null;
+        }
+
+        function findMatchingItemBase(rawBarcode) {
+            const normalized = String(rawBarcode).trim();
+            if (!normalized) return null;
+
+            // 1. Exact match
+            if (appState.items[normalized]) {
+                return appState.items[normalized];
+            }
+
+            // 2. If scanner returned 13-digit EAN-13 starting with '0' (UPC-A wrapper), check 12-digit without leading '0'
+            if (normalized.length === 13 && normalized.startsWith('0')) {
+                const withoutLeadingZero = normalized.slice(1);
+                if (appState.items[withoutLeadingZero]) {
+                    return appState.items[withoutLeadingZero];
+                }
+            }
+
+            // 3. If scanner returned 12-digit UPC-A, check 13-digit with leading '0'
+            if (normalized.length === 12) {
+                const withLeadingZero = '0' + normalized;
+                if (appState.items[withLeadingZero]) {
+                    return appState.items[withLeadingZero];
+                }
+            }
+
+            return null;
+        }
+
+        function renderFeedbackCard(item, animate = false) {
+            document.getElementById('feedback-empty').classList.add('hidden');
+            document.getElementById('feedback-active').classList.remove('hidden');
+
+            const card = document.getElementById('feedback-card');
+            const banner = document.getElementById('status-banner');
+            const statusIcon = document.getElementById('status-icon');
+            const statusLabel = document.getElementById('status-label');
+            const diffBadge = document.getElementById('status-diff-badge');
+            const countedBox = document.getElementById('counted-box');
+            const countedQtyEl = document.getElementById('scan-counted-qty');
+
+            document.getElementById('scan-barcode-display').textContent = item.barcode;
+            document.getElementById('scan-name-display').textContent = item.name;
+            document.getElementById('scan-sys-qty').textContent = item.sysQty;
+            countedQtyEl.textContent = item.countedQty;
+
+            const now = new Date();
+            document.getElementById('scan-time-display').textContent = now.toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+
+            const diff = item.countedQty - item.sysQty;
+
+            // Reset classes
+            card.className = 'bg-white rounded-2xl p-4 border-2 shadow-sm transition-all duration-200 ';
+            banner.className = 'rounded-xl px-3.5 py-2 flex items-center justify-between font-bold text-sm ';
+            countedBox.className = 'rounded-xl p-3 border text-center ';
+
+            if (diff < 0) {
+                // SHORT (ยังขาด)
+                const missing = Math.abs(diff);
+                card.classList.add('border-amber-300');
+                banner.classList.add('bg-amber-100', 'text-amber-800');
+                statusIcon.className = 'ph-fill ph-hourglass-medium text-xl text-amber-600';
+                statusLabel.textContent = `ยังขาดอีก ${missing} ชิ้น`;
+                diffBadge.textContent = `${diff}`;
+                diffBadge.className = 'text-xs px-2 py-0.5 rounded-md bg-white text-amber-700 font-mono font-bold';
+                
+                countedBox.classList.add('bg-amber-50', 'border-amber-200');
+                countedQtyEl.className = 'text-3xl font-bold text-amber-700 mt-1 font-mono';
+
+                if (animate) {
+                    card.classList.add('animate-flash-success');
+                }
+            } else if (diff === 0) {
+                // MATCH (ครบพอดี)
+                card.classList.add('border-emerald-400');
+                banner.classList.add('bg-emerald-100', 'text-emerald-800');
+                statusIcon.className = 'ph-fill ph-check-circle text-xl text-emerald-600';
+                statusLabel.textContent = 'ครบพอดี (Match)';
+                diffBadge.textContent = 'ครบ 100%';
+                diffBadge.className = 'text-xs px-2 py-0.5 rounded-md bg-white text-emerald-700 font-bold';
+
+                countedBox.classList.add('bg-emerald-50', 'border-emerald-200');
+                countedQtyEl.className = 'text-3xl font-bold text-emerald-700 mt-1 font-mono';
+
+                if (animate) {
+                    card.classList.add('animate-flash-success');
+                }
+            } else {
+                // OVER (เกิน)
+                card.classList.add('border-red-400');
+                banner.classList.add('bg-red-100', 'text-red-800');
+                statusIcon.className = 'ph-fill ph-warning-circle text-xl text-red-600';
+                statusLabel.textContent = `เกินมา +${diff} ชิ้น (Over)`;
+                diffBadge.textContent = `+${diff}`;
+                diffBadge.className = 'text-xs px-2 py-0.5 rounded-md bg-white text-red-700 font-mono font-bold';
+
+                countedBox.classList.add('bg-red-50', 'border-red-200');
+                countedQtyEl.className = 'text-3xl font-bold text-red-700 mt-1 font-mono';
+
+                if (animate) {
+                    card.classList.add('animate-flash-error');
+                }
+            }
+        }
+
+        function renderRecentScans() {
+            const container = document.getElementById('recent-scans-list');
+            if (appState.recentScans.length === 0) {
+                container.innerHTML = `<div class="p-4 text-center text-slate-400">ยังไม่มีประวัติการสแกน</div>`;
+                return;
+            }
+
+            container.innerHTML = appState.recentScans.map(scan => {
+                let badgeHtml = '';
+                if (scan.isUnknown) {
+                    badgeHtml = `<span class="px-2 py-0.5 rounded bg-red-100 text-red-700 font-semibold">นอกระบบ</span>`;
+                } else if (scan.counted === scan.sys) {
+                    badgeHtml = `<span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-700 font-semibold">${scan.counted}/${scan.sys} ครบ</span>`;
+                } else if (scan.counted > scan.sys) {
+                    badgeHtml = `<span class="px-2 py-0.5 rounded bg-red-100 text-red-700 font-semibold">${scan.counted}/${scan.sys} เกิน</span>`;
+                } else {
+                    badgeHtml = `<span class="px-2 py-0.5 rounded bg-amber-100 text-amber-700 font-semibold">${scan.counted}/${scan.sys}</span>`;
+                }
+
+                return `
+                    <div class="px-4 py-2.5 flex items-center justify-between gap-2">
+                        <div class="min-w-0 flex-1">
+                            <div class="font-medium text-slate-800 truncate">${escapeHtml(scan.name)}</div>
+                            <div class="text-[10px] font-mono text-slate-400">${escapeHtml(scan.barcode)} • ${scan.time}</div>
+                        </div>
+                        <div class="shrink-0">${badgeHtml}</div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        // ==========================================
+        // 6. TAB 3: DISCREPANCY REPORT & EXPORT
+        // ==========================================
+        function setReportFilter(filter) {
+            reportFilter = filter;
+            document.querySelectorAll('.filter-btn').forEach(btn => {
+                btn.className = 'filter-btn px-3.5 py-1.5 rounded-full text-xs font-semibold bg-white border border-slate-200 text-slate-600 shrink-0 transition';
+            });
+            const activeBtn = document.getElementById(`filter-${filter}`);
+            activeBtn.className = 'filter-btn px-3.5 py-1.5 rounded-full text-xs font-semibold bg-slate-800 text-white shrink-0 transition';
+            
+            renderReportTab();
+        }
+
+        function updateReportBadge() {
+            const items = Object.values(appState.items);
+            const hasDiff = items.some(i => i.countedQty !== i.sysQty) || Object.keys(appState.unknownItems).length > 0;
+            const badge = document.getElementById('nav-badge-diff');
+            if (items.length > 0 && hasDiff) {
+                badge.classList.remove('hidden');
+            } else {
+                badge.classList.add('hidden');
+            }
+        }
+
+        function renderReportTab() {
+            const itemsArr = Object.values(appState.items);
+            const unknownArr = Object.values(appState.unknownItems);
+
+            let matchCount = 0;
+            let shortCount = 0;
+            let overCount = 0;
+
+            itemsArr.forEach(item => {
+                if (item.countedQty === item.sysQty) matchCount++;
+                else if (item.countedQty < item.sysQty) shortCount++;
+                else overCount++;
+            });
+
+            document.getElementById('rep-match-count').textContent = matchCount;
+            document.getElementById('rep-short-count').textContent = shortCount;
+            document.getElementById('rep-over-count').textContent = overCount;
+            document.getElementById('rep-unknown-count').textContent = unknownArr.length;
+
+            updateReportBadge();
+
+            // Build combined list based on filter
+            let rowsHtml = '';
+
+            if (reportFilter === 'unknown') {
+                if (unknownArr.length === 0) {
+                    rowsHtml = `<tr><td colspan="4" class="py-8 text-center text-slate-400">ไม่มีรายการนอกระบบ</td></tr>`;
+                } else {
+                    rowsHtml = unknownArr.map(u => `
+                        <tr class="bg-purple-50/40">
+                            <td class="py-3 px-3.5">
+                                <div class="font-semibold text-purple-900">สินค้านอกระบบ</div>
+                                <div class="text-[11px] font-mono text-purple-600">${escapeHtml(u.barcode)}</div>
+                            </td>
+                            <td class="py-3 px-2 text-right font-mono text-slate-400">-</td>
+                            <td class="py-3 px-2 text-right font-mono font-bold text-purple-700">${u.countedQty}</td>
+                            <td class="py-3 px-3.5 text-right">
+                                <span class="px-2 py-0.5 rounded-md bg-purple-100 text-purple-700 font-bold text-[11px]">นอกระบบ</span>
+                            </td>
+                        </tr>
+                    `).join('');
+                }
+            } else {
+                const filteredItems = itemsArr.filter(item => {
+                    const diff = item.countedQty - item.sysQty;
+                    if (reportFilter === 'discrepancy') return diff !== 0;
+                    if (reportFilter === 'short') return diff < 0;
+                    if (reportFilter === 'over') return diff > 0;
+                    if (reportFilter === 'match') return diff === 0;
+                    return true; // 'all'
+                });
+
+                if (filteredItems.length === 0 && (reportFilter !== 'all' || unknownArr.length === 0)) {
+                    rowsHtml = `<tr><td colspan="4" class="py-8 text-center text-slate-400">ไม่พบรายการตามเงื่อนไขที่เลือก</td></tr>`;
+                } else {
+                    rowsHtml = filteredItems.map(item => {
+                        const diff = item.countedQty - item.sysQty;
+                        let diffBadge = '';
+                        let rowBg = '';
+
+                        if (diff === 0) {
+                            diffBadge = `<span class="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-700 font-bold font-mono">ครบ</span>`;
+                        } else if (diff < 0) {
+                            diffBadge = `<span class="px-2 py-0.5 rounded-md bg-amber-100 text-amber-800 font-bold font-mono">${diff}</span>`;
+                            rowBg = 'bg-amber-50/30';
+                        } else {
+                            diffBadge = `<span class="px-2 py-0.5 rounded-md bg-red-100 text-red-700 font-bold font-mono">+${diff}</span>`;
+                            rowBg = 'bg-red-50/30';
+                        }
+
+                        return `
+                            <tr class="${rowBg}">
+                                <td class="py-3 px-3.5">
+                                    <div class="font-medium text-slate-800 leading-snug">${escapeHtml(item.name)}</div>
+                                    <div class="text-[11px] font-mono text-slate-400">${escapeHtml(item.barcode)}</div>
+                                </td>
+                                <td class="py-3 px-2 text-right font-mono text-slate-600">${item.sysQty}</td>
+                                <td class="py-3 px-2 text-right font-mono font-bold text-slate-900">${item.countedQty}</td>
+                                <td class="py-3 px-3.5 text-right">${diffBadge}</td>
+                            </tr>
+                        `;
+                    }).join('');
+
+                    // Append unknown items at the bottom when viewing 'all' or 'discrepancy'
+                    if ((reportFilter === 'all' || reportFilter === 'discrepancy') && unknownArr.length > 0) {
+                        rowsHtml += unknownArr.map(u => `
+                            <tr class="bg-purple-50/40">
+                                <td class="py-3 px-3.5">
+                                    <div class="font-semibold text-purple-900">สินค้านอกระบบ</div>
+                                    <div class="text-[11px] font-mono text-purple-600">${escapeHtml(u.barcode)}</div>
+                                </td>
+                                <td class="py-3 px-2 text-right font-mono text-slate-400">0</td>
+                                <td class="py-3 px-2 text-right font-mono font-bold text-purple-700">${u.countedQty}</td>
+                                <td class="py-3 px-3.5 text-right">
+                                    <span class="px-2 py-0.5 rounded-md bg-purple-100 text-purple-700 font-bold text-[11px]">นอกระบบ</span>
+                                </td>
+                            </tr>
+                        `).join('');
+                    }
+                }
+            }
+
+            document.getElementById('report-table-body').innerHTML = rowsHtml;
+        }
+
+        function exportReportExcel() {
+            const itemsArr = Object.values(appState.items);
+            const unknownArr = Object.values(appState.unknownItems);
+
+            if (itemsArr.length === 0 && unknownArr.length === 0) {
+                showToast('ไม่มีข้อมูลสำหรับส่งออก', 'warning');
+                return;
+            }
+
+            const exportRows = itemsArr.map(item => {
+                const diff = item.countedQty - item.sysQty;
+                let statusText = 'ครบพอดี (Match)';
+                if (diff < 0) statusText = 'ขาด (Short)';
+                else if (diff > 0) statusText = 'เกิน (Over)';
+
+                return {
+                    'รหัสบาร์โค้ด (Barcode)': item.barcode,
+                    'ชื่อสินค้า (Product Name)': item.name,
+                    'ยอดในระบบ (System)': item.sysQty,
+                    'ยอดนับจริง (Counted)': item.countedQty,
+                    'ผลต่าง (Diff)': diff,
+                    'สถานะ (Status)': statusText
+                };
+            });
+
+            // Include unknown items
+            unknownArr.forEach(u => {
+                exportRows.push({
+                    'รหัสบาร์โค้ด (Barcode)': u.barcode,
+                    'ชื่อสินค้า (Product Name)': 'ไม่พบในระบบ (Unknown Item)',
+                    'ยอดในระบบ (System)': 0,
+                    'ยอดนับจริง (Counted)': u.countedQty,
+                    'ผลต่าง (Diff)': u.countedQty,
+                    'สถานะ (Status)': 'นอกระบบ (Unknown)'
+                });
+            });
+
+            const wb = XLSX.utils.book_new();
+            const ws = XLSX.utils.json_to_sheet(exportRows);
+            ws['!cols'] = [{ wch: 20 }, { wch: 35 }, { wch: 15 }, { wch: 15 }, { wch: 12 }, { wch: 20 }];
+            
+            const dateStr = new Date().toISOString().slice(0, 10);
+            XLSX.utils.book_append_sheet(wb, ws, 'StockCountReport');
+            XLSX.writeFile(wb, `Stock_Report_${dateStr}.xlsx`);
+            showToast('ดาวน์โหลดรายงาน Excel เรียบร้อยแล้ว', 'success');
+        }
+
+        function confirmResetCounts() {
+            if (!db) return;
+            const modal = document.getElementById('custom-modal');
+            document.getElementById('modal-title').textContent = 'ล้างยอดการนับทั้งหมดทุกเครื่อง?';
+            document.getElementById('modal-desc').textContent = 'ยอดนับจริงทั้งหมดในห้อง ' + currentRoom + ' จะถูกรีเซ็ตเป็น 0 สำหรับพนักงานทุกคน (รายการสินค้าจาก Excel ยังอยู่ครบ)';
+            document.getElementById('modal-input-container').classList.add('hidden');
+            document.getElementById('modal-text-container').classList.add('hidden');
+            document.getElementById('modal-confirm-btn').onclick = async () => {
+                closeModal();
+                showToast('กำลังรีเซ็ตยอดการนับทุกเครื่อง...', 'info');
+                try {
+                    pending = newPending();
+                    await api('reset');
+                    appState.lastScannedBarcode = null;
+                    document.getElementById('feedback-active').classList.add('hidden');
+                    document.getElementById('feedback-empty').classList.remove('hidden');
+                    await poll(true);
+                    showToast('รีเซ็ตยอดการนับเป็น 0 ทุกเครื่องเรียบร้อย', 'info');
+                } catch (err) { showToast('รีเซ็ตยอดไม่สำเร็จ: ' + err.message, 'error'); }
+            };
+            modal.classList.remove('hidden'); modal.classList.add('flex');
+        }
+        // Security helper
+        function escapeHtml(str) {
+            if (!str) return '';
+            return String(str)
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;")
+                .replace(/'/g, "&#039;");
+        }
+
+        // Expose functions to global window scope for inline HTML event handlers
+        window.toggleSound = toggleSound;
+        window.switchTab = switchTab;
+        window.handleFileUpload = handleFileUpload;
+        window.downloadTemplate = downloadTemplate;
+        window.loadDemoData = loadDemoData;
+        window.toggleCamera = toggleCamera;
+        window.toggleTorch = toggleTorch;
+        window.toggleZoom = toggleZoom;
+        window.handleManualSubmit = handleManualSubmit;
+        window.adjustCurrentCount = adjustCurrentCount;
+        window.promptManualQty = promptManualQty;
+        window.closeModal = closeModal;
+        window.dismissUnknownAlert = dismissUnknownAlert;
+        window.recordUnknownItem = recordUnknownItem;
+        window.setReportFilter = setReportFilter;
+        window.exportReportExcel = exportReportExcel;
+        window.confirmResetCounts = confirmResetCounts;
+        window.openRoomModal = openRoomModal;
+
+        // Initialize App & Real-time Sync
+        window.addEventListener('DOMContentLoaded', () => {
+            updateSoundUI();
+            initFirebase();
+        });
+    </script>
+</body>
+</html>
