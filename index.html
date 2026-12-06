@@ -1210,12 +1210,13 @@
                     })
                 };
 
-                await html5QrCode.start(
-                    videoConstraints,
-                    config,
-                    onScanSuccess,
-                    () => {} // Ignore frame-by-frame non-match errors
-                );
+                // html5-qrcode รับ cameraId ได้ 1 คีย์เท่านั้น ค่าอื่นต้องส่งผ่าน config.videoConstraints
+                try {
+                    await html5QrCode.start({ facingMode: "environment" }, { ...config, videoConstraints }, onScanSuccess, () => {});
+                } catch (e1) {
+                    console.warn('retry with basic camera constraints', e1);
+                    await html5QrCode.start({ facingMode: "environment" }, config, onScanSuccess, () => {});
+                }
 
                 isCameraRunning = true;
                 isTorchOn = false;
@@ -1240,7 +1241,7 @@
                 document.getElementById('scanner-overlay').classList.add('hidden');
                 statusText.textContent = 'ไม่สามารถเปิดกล้องได้';
                 indicator.className = 'w-2.5 h-2.5 rounded-full bg-red-500 shrink-0';
-                showToast('ไม่สามารถเข้าถึงกล้องได้ (ต้องใช้งานผ่าน HTTPS หรืออนุญาตสิทธิ์กล้อง)', 'error');
+                showToast('เปิดกล้องไม่ได้: ' + ((err && (err.message || err.name)) || String(err)) + ' — ต้องเป็น HTTPS, อนุญาตสิทธิ์กล้อง และเปิดด้วย Safari/Chrome (ไม่ใช่เบราว์เซอร์ในแอป LINE/Facebook)', 'error');
             }
         }
 
