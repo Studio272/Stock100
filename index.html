@@ -975,7 +975,9 @@
                 showToast(`อัปโหลดสำเร็จ ${Object.keys(newItems).length} รายการ! ทุกเครื่องเห็นข้อมูลตรงกัน`, 'success');
             } catch (err) {
                 console.error(err);
-                showToast('อัปโหลดไม่สำเร็จ: ' + err.message + ' (ตรวจ URL และสิทธิ์ Anyone ของ Web App)', 'error');
+                showToast(err instanceof TypeError
+                    ? 'ติดต่อ Apps Script ไม่ได้ (' + err.message + ') — ต้องกด Authorize สิทธิ์ Sheet แล้ว Deploy เป็น New version'
+                    : 'อัปโหลดไม่สำเร็จ: ' + err.message, 'error');
             }
         }
 
