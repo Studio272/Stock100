@@ -273,6 +273,16 @@
                         </div>
                     </div>
                     
+                    <!-- Saved banner (2-second cooldown after each scan) -->
+                    <div id="saved-banner" class="hidden pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center bg-emerald-900/70">
+                        <div class="flex items-center gap-2 text-white font-bold text-xl">
+                            <i id="saved-icon" class="ph-fill ph-check-circle text-3xl text-emerald-300"></i>
+                            <span id="saved-text">บันทึกแล้ว</span>
+                        </div>
+                        <div id="saved-sub" class="text-xs text-white/85 mt-1 px-4 text-center max-w-full truncate"></div>
+                        <div class="w-40 h-1.5 bg-white/25 rounded-full mt-3 overflow-hidden"><div id="saved-bar" class="h-full bg-emerald-300 rounded-full"></div></div>
+                    </div>
+
                     <!-- Placeholder when camera is off -->
                     <div id="camera-placeholder" class="text-center p-6">
                         <div class="w-14 h-14 rounded-2xl bg-slate-800/80 text-slate-400 flex items-center justify-center mx-auto mb-3 border border-slate-700">
@@ -569,7 +579,25 @@
         let lastConfirmedTime = 0;
         let lastConfirmedCode = '';
         const HAS_NATIVE_DETECTOR = 'BarcodeDetector' in window; // Android Chrome: เร็วมาก
-        const SCAN_COOLDOWN_MS = 1200; // Prevent accidental double-scans within 1.2s
+        const SCAN_COOLDOWN_MS = 1200;
+        const SCAN_LOCK_MS = 2000;   // หน่วงหลังสแกนสำเร็จ 2 วินาที
+        let scanLockUntil = 0;
+        let bannerTimer = null;
+
+        function showScanBanner(ok, text, sub) {
+            const b = document.getElementById('saved-banner');
+            const bar = document.getElementById('saved-bar');
+            b.className = 'pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center ' + (ok ? 'bg-emerald-900/70' : 'bg-red-900/75');
+            document.getElementById('saved-icon').className = ok ? 'ph-fill ph-check-circle text-3xl text-emerald-300' : 'ph-fill ph-warning-circle text-3xl text-red-300';
+            document.getElementById('saved-text').textContent = text;
+            document.getElementById('saved-sub').textContent = sub || '';
+            bar.className = 'h-full rounded-full ' + (ok ? 'bg-emerald-300' : 'bg-red-300');
+            bar.style.transition = 'none'; bar.style.width = '100%';
+            void bar.offsetWidth;
+            bar.style.transition = `width ${SCAN_LOCK_MS}ms linear`; bar.style.width = '0%';
+            clearTimeout(bannerTimer);
+            bannerTimer = setTimeout(() => b.classList.add('hidden'), SCAN_LOCK_MS);
+        } // Prevent accidental double-scans within 1.2s
 
         // Consecutive 2-Frame Verification Buffer (Eliminates partial/misread 1D digits)
         let candidateCode = '';
@@ -1065,6 +1093,7 @@
                 else if (item.countedQty > item.sysQty) playBeepError();
                 else playBeepNormal();
                 renderFeedbackCard(item, true);
+                showScanBanner(true, 'บันทึกแล้ว', `${item.name} • ${item.countedQty}/${item.sysQty}`);
                 queueDelta(item.barcode, 1);
                 pushGlobalRecentScan(item.barcode, item.name, item.countedQty, item.sysQty, false);
             } else {
@@ -1075,6 +1104,7 @@
                 document.getElementById('unknown-alert-box').classList.remove('hidden');
                 const card = document.getElementById('feedback-card');
                 card.classList.remove('animate-flash-error'); void card.offsetWidth; card.classList.add('animate-flash-error');
+                showScanBanner(false, 'ไม่พบในระบบ', barcode);
                 pushGlobalRecentScan(barcode, 'ไม่พบในระบบ (Unknown)', 1, 0, true);
             }
         }
@@ -1353,6 +1383,7 @@
                 document.getElementById('camera-placeholder').classList.remove('hidden');
                 document.getElementById('scanner-overlay').classList.add('hidden');
                 document.getElementById('consensus-badge').classList.add('hidden');
+                document.getElementById('saved-banner').classList.add('hidden');
                 document.getElementById('camera-status-text').textContent = 'กล้องปิดอยู่';
                 document.getElementById('camera-indicator').className = 'w-2.5 h-2.5 rounded-full bg-slate-500 shrink-0';
                 document.getElementById('btn-camera-text').textContent = 'เปิดกล้องสแกน';
@@ -1373,6 +1404,7 @@
             if (!cleanCode) return;
 
             const now = Date.now();
+            if (now < scanLockUntil) { candidateCode = ''; return; } // ช่วงหน่วง 2 วินาทีหลังสแกน
             const consensusBadge = document.getElementById('consensus-badge');
 
             // Cooldown check to prevent scanning the exact same barcode repeatedly within 1.2s
@@ -1389,6 +1421,7 @@
                 clearTimeout(consensusHideTimer);
                 consensusBadge.classList.add('hidden');
 
+                scanLockUntil = now + SCAN_LOCK_MS;
                 lastConfirmedCode = cleanCode;
                 lastConfirmedTime = now;
 
