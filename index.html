@@ -275,11 +275,11 @@
                     
                     <!-- Saved banner (2-second cooldown after each scan) -->
                     <div id="saved-banner" class="hidden pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center bg-emerald-900/70">
-                        <div class="flex items-center gap-2 text-white font-bold text-xl">
-                            <i id="saved-icon" class="ph-fill ph-check-circle text-3xl text-emerald-300"></i>
+                        <div class="flex items-center gap-2 text-white font-extrabold text-3xl leading-tight">
+                            <i id="saved-icon" class="ph-fill ph-check-circle text-4xl text-emerald-300"></i>
                             <span id="saved-text">บันทึกแล้ว</span>
                         </div>
-                        <div id="saved-sub" class="text-xs text-white/85 mt-1 px-4 text-center max-w-full truncate"></div>
+                        <div id="saved-sub" class="text-xs text-white/85 mt-1 px-4 text-center max-w-full line-clamp-2"></div>
                         <div class="w-40 h-1.5 bg-white/25 rounded-full mt-3 overflow-hidden"><div id="saved-bar" class="h-full bg-emerald-300 rounded-full"></div></div>
                     </div>
 
@@ -588,7 +588,7 @@
             const b = document.getElementById('saved-banner');
             const bar = document.getElementById('saved-bar');
             b.className = 'pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center ' + (ok ? 'bg-emerald-900/70' : 'bg-red-900/75');
-            document.getElementById('saved-icon').className = ok ? 'ph-fill ph-check-circle text-3xl text-emerald-300' : 'ph-fill ph-warning-circle text-3xl text-red-300';
+            document.getElementById('saved-icon').className = ok ? 'ph-fill ph-check-circle text-4xl text-emerald-300' : 'ph-fill ph-warning-circle text-4xl text-red-300';
             document.getElementById('saved-text').textContent = text;
             document.getElementById('saved-sub').textContent = sub || '';
             bar.className = 'h-full rounded-full ' + (ok ? 'bg-emerald-300' : 'bg-red-300');
@@ -759,7 +759,7 @@
             }
         }
 
-        function playTone(freq, type, duration, startTimeOffset = 0) {
+        function playTone(freq, type, duration, startTimeOffset = 0, vol = 0.3) {
             if (!appState.soundEnabled) return;
             try {
                 initAudio();
@@ -769,7 +769,7 @@
                 osc.type = type;
                 osc.frequency.setValueAtTime(freq, audioCtx.currentTime + startTimeOffset);
                 
-                gain.gain.setValueAtTime(0.3, audioCtx.currentTime + startTimeOffset);
+                gain.gain.setValueAtTime(vol, audioCtx.currentTime + startTimeOffset);
                 gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + startTimeOffset + duration);
                 
                 osc.connect(gain);
@@ -788,16 +788,22 @@
             playTone(1046.50, 'sine', 0.12, 0); // C6
         }
 
-        function playBeepComplete() {
-            // Double cheerful chime (Item exact match!)
-            playTone(1046.50, 'sine', 0.1, 0);    // C6
-            playTone(1567.98, 'sine', 0.18, 0.11); // G6
+        // บี๊บมาตรฐาน: เล่นทุกครั้งที่สแกนสำเร็จ (ดังชัดแบบเครื่องสแกนร้านค้า)
+        function playScanBeep() {
+            playTone(1800, 'square', 0.14, 0, 0.5);
+            if (navigator.vibrate) navigator.vibrate(60);
         }
 
-        function playBeepError() {
+        function playBeepComplete(d = 0) {
+            // Double cheerful chime (Item exact match!)
+            playTone(1046.50, 'sine', 0.1, d);    // C6
+            playTone(1567.98, 'sine', 0.18, d + 0.11); // G6
+        }
+
+        function playBeepError(d = 0) {
             // Low buzz alert (Over count or Unknown barcode)
-            playTone(220, 'sawtooth', 0.25, 0);
-            playTone(180, 'sawtooth', 0.3, 0.15);
+            playTone(220, 'sawtooth', 0.25, d);
+            playTone(180, 'sawtooth', 0.3, d + 0.15);
         }
 
         function toggleSound() {
@@ -1089,15 +1095,16 @@
                 pendingUnknownBarcode = null;
                 item.countedQty += 1;
                 appState.lastScannedBarcode = item.barcode;
-                if (item.countedQty === item.sysQty) playBeepComplete();
-                else if (item.countedQty > item.sysQty) playBeepError();
-                else playBeepNormal();
+                playScanBeep();
+                if (item.countedQty === item.sysQty) playBeepComplete(0.18);
+                else if (item.countedQty > item.sysQty) playBeepError(0.18);
                 renderFeedbackCard(item, true);
-                showScanBanner(true, 'บันทึกแล้ว', `${item.name} • ${item.countedQty}/${item.sysQty}`);
+                showScanBanner(true, `บันทึกแล้ว  ${item.countedQty}/${item.sysQty}`, item.name);
                 queueDelta(item.barcode, 1);
                 pushGlobalRecentScan(item.barcode, item.name, item.countedQty, item.sysQty, false);
             } else {
-                playBeepError();
+                playScanBeep();
+                playBeepError(0.18);
                 if (navigator.vibrate) navigator.vibrate([100, 50, 100]);
                 pendingUnknownBarcode = barcode;
                 document.getElementById('unknown-barcode-val').textContent = barcode;
