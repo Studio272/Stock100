@@ -102,6 +102,21 @@
     </style>
 </head>
 <body class="text-slate-800 pb-24 select-none">
+    <!-- Login -->
+    <div id="login-screen" class="fixed inset-0 z-[100] bg-slate-50 flex items-center justify-center p-6">
+        <div class="w-full max-w-sm bg-white rounded-3xl shadow-lg border border-slate-200 p-6 space-y-4">
+            <div class="text-center space-y-1">
+                <div class="w-14 h-14 mx-auto rounded-2xl bg-brand-600 text-white flex items-center justify-center shadow-sm"><i class="ph-bold ph-barcode text-3xl"></i></div>
+                <h1 class="font-bold text-xl text-slate-900">StockCount Pro</h1>
+                <p class="text-sm text-slate-500">เข้าสู่ระบบเพื่อเริ่มนับสต็อก</p>
+            </div>
+            <input id="login-user" type="text" autocomplete="username" autocapitalize="none" autocorrect="off" placeholder="ชื่อผู้ใช้" class="w-full px-4 py-3 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-brand-500 text-base select-text">
+            <input id="login-pass" type="password" autocomplete="current-password" placeholder="รหัสผ่าน" class="w-full px-4 py-3 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-brand-500 text-base select-text">
+            <p id="login-error" class="text-sm text-red-600 min-h-[1.25rem]"></p>
+            <button id="login-btn" onclick="doLogin()" class="w-full py-3 rounded-xl bg-brand-600 text-white font-bold hover:bg-brand-700 active:scale-95 transition">เข้าสู่ระบบ</button>
+        </div>
+    </div>
+
 
     <!-- Top Header -->
     <header class="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-sm">
@@ -121,9 +136,13 @@
             
             <!-- Room Selector & Sound Toggle -->
             <div class="flex items-center gap-1.5">
-                <button onclick="openRoomModal()" class="px-2.5 py-1.5 rounded-xl bg-brand-50 text-brand-700 border border-brand-200 hover:bg-brand-100 active:scale-95 transition flex items-center gap-1 text-xs font-semibold" title="เปลี่ยนห้องซิงค์ข้อมูล">
+                <button id="btn-room" onclick="openRoomModal()" class="px-2.5 py-1.5 rounded-xl bg-brand-50 text-brand-700 border border-brand-200 hover:bg-brand-100 active:scale-95 transition flex items-center gap-1 text-xs font-semibold" title="เปลี่ยนห้องซิงค์ข้อมูล">
                     <i class="ph-bold ph-users-three text-sm"></i>
                     <span>ห้อง: <span id="current-room-badge" class="font-mono">MAIN</span></span>
+                </button>
+                <button id="btn-logout" onclick="logout()" class="hidden px-2.5 py-2 rounded-xl bg-slate-100 text-slate-700 hover:bg-slate-200 active:scale-95 transition items-center gap-1 text-xs font-medium" title="ออกจากระบบ">
+                    <i class="ph-bold ph-sign-out text-base"></i>
+                    <span id="user-label" class="max-w-[64px] truncate"></span>
                 </button>
                 <button id="btn-toggle-sound" onclick="toggleSound()" class="p-2 rounded-xl bg-slate-100 text-slate-700 hover:bg-slate-200 active:scale-95 transition flex items-center gap-1 text-xs font-medium" title="เปิด/ปิดเสียง">
                     <i id="icon-sound" class="ph-fill ph-speaker-high text-base text-brand-600"></i>
@@ -485,6 +504,20 @@
                 </div>
             </div>
         </section>
+
+        <section id="tab-users" class="hidden space-y-4">
+            <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
+                <h2 class="font-bold text-slate-900 flex items-center gap-2"><i class="ph-bold ph-user-plus text-brand-600"></i>เพิ่มผู้ใช้งาน (พนักงานสแกน)</h2>
+                <input id="new-user" type="text" autocapitalize="none" autocorrect="off" placeholder="ชื่อผู้ใช้ (a-z, 0-9, 3-30 ตัว)" class="w-full px-4 py-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-brand-500 select-text">
+                <input id="new-pass" type="text" autocapitalize="none" autocorrect="off" placeholder="รหัสผ่าน (อย่างน้อย 4 ตัว)" class="w-full px-4 py-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-brand-500 select-text">
+                <button onclick="addUserUI()" class="w-full py-2.5 rounded-xl bg-brand-600 text-white font-bold hover:bg-brand-700 active:scale-95 transition">เพิ่มผู้ใช้</button>
+            </div>
+            <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+                <h2 class="font-bold text-slate-900 mb-2 flex items-center gap-2"><i class="ph-bold ph-users text-brand-600"></i>ผู้ใช้ทั้งหมด</h2>
+                <div id="users-list" class="divide-y divide-slate-100 text-sm"></div>
+                <p class="text-[11px] text-slate-400 mt-3">พนักงานจะเห็นเฉพาะหน้าสแกนนับสต็อก • เมื่อลบหรือเปลี่ยนรหัสผ่าน เครื่องของผู้ใช้นั้นจะถูกออกจากระบบทันที</p>
+            </div>
+        </section>
     </main>
 
     <!-- Custom Modal for Manual Qty Input, Room Switch, or Confirmation (No browser alert/confirm) -->
@@ -514,7 +547,7 @@
 
     <!-- Bottom Navigation Bar -->
     <nav class="fixed bottom-0 left-0 right-0 bg-white border-t border-slate-200 z-40 pb-safe shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.03)]">
-        <div class="max-w-lg mx-auto grid grid-cols-3 h-16">
+        <div id="nav-grid" class="max-w-lg mx-auto grid grid-cols-4 h-16">
             <button onclick="switchTab('import')" id="nav-import" class="nav-btn flex flex-col items-center justify-center gap-1 text-brand-600 font-semibold transition">
                 <i class="ph-fill ph-file-xls text-xl"></i>
                 <span class="text-[11px]">1. นำเข้าข้อมูล</span>
@@ -529,6 +562,10 @@
                     <span id="nav-badge-diff" class="hidden absolute -top-1 -right-2 w-2 h-2 rounded-full bg-red-500"></span>
                 </div>
                 <span class="text-[11px]">3. รายงานสรุป</span>
+            </button>
+            <button onclick="switchTab('users')" id="nav-users" class="nav-btn flex flex-col items-center justify-center gap-1 text-slate-400 hover:text-slate-600 font-medium transition relative">
+                <i class="ph-bold ph-users text-xl"></i>
+                <span class="text-[11px]">4. ผู้ใช้งาน</span>
             </button>
         </div>
     </nav>
@@ -636,14 +673,113 @@
         const hasPending = () => Object.keys(pending.deltas).length || Object.keys(pending.sets).length ||
             Object.keys(pending.unknown).length || pending.logs.length;
 
+        // ---------- Login / สิทธิ์ผู้ใช้ ----------
+        const lsGet = (k) => { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } };
+        const lsSet = (k, v) => { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch (e) {} };
+        let authToken = lsGet('sc_token'), authUser = lsGet('sc_user'), authRole = lsGet('sc_role');
+        const esc = (t) => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+        function showLogin(msg) {
+            document.getElementById('login-screen').classList.remove('hidden');
+            document.getElementById('login-error').textContent = msg || '';
+        }
+        function forceLogout(msg) {
+            clearInterval(pollTimer); clearTimeout(flushTimer); flushTimer = null;
+            if (isCameraRunning) stopCamera();
+            pending = newPending();
+            authToken = authUser = authRole = '';
+            lsSet('sc_token', ''); lsSet('sc_user', ''); lsSet('sc_role', '');
+            appState.items = {}; appState.unknownItems = {}; appState.recentScans = []; lastVer = null;
+            showLogin(msg);
+        }
+        async function logout() {
+            try { if (hasPending()) await flush(); await api('logout'); } catch (e) {}
+            forceLogout('');
+        }
+        function startApp() {
+            const admin = authRole === 'admin';
+            document.getElementById('login-screen').classList.add('hidden');
+            document.getElementById('btn-logout').classList.remove('hidden');
+            document.getElementById('btn-logout').classList.add('flex');
+            document.getElementById('user-label').textContent = authUser;
+            document.querySelector('nav').classList.toggle('hidden', !admin);   // พนักงานไม่เห็นเมนูล่าง
+            document.getElementById('btn-room').classList.toggle('hidden', !admin);
+            document.body.classList.toggle('pb-24', admin);
+            document.body.classList.toggle('pb-6', !admin);
+            if (!admin) currentRoom = 'MAIN';
+            initFirebase();
+            switchTab(admin ? 'import' : 'scan');
+        }
+        async function doLogin() {
+            const u = document.getElementById('login-user').value.trim();
+            const p = document.getElementById('login-pass').value;
+            if (!u || !p) { showLogin('กรุณากรอกชื่อผู้ใช้และรหัสผ่าน'); return; }
+            const btn = document.getElementById('login-btn');
+            btn.disabled = true; btn.textContent = 'กำลังตรวจสอบ...';
+            try {
+                const d = await api('login', { username: u, password: p });
+                authToken = d.token; authUser = d.username; authRole = d.role;
+                lsSet('sc_token', authToken); lsSet('sc_user', authUser); lsSet('sc_role', authRole);
+                document.getElementById('login-pass').value = '';
+                showLogin('');
+                startApp();
+            } catch (e) {
+                showLogin(e instanceof TypeError ? 'เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองใหม่' : e.message);
+            } finally { btn.disabled = false; btn.textContent = 'เข้าสู่ระบบ'; }
+        }
+
+        // ---------- จัดการผู้ใช้ (admin) ----------
+        async function loadUsers() {
+            const box = document.getElementById('users-list');
+            try {
+                const d = await api('listUsers');
+                box.innerHTML = d.users.map(u => `
+                    <div class="flex items-center justify-between gap-2 py-2.5">
+                        <div class="min-w-0"><span class="font-mono font-semibold text-slate-800">${esc(u.username)}</span>
+                            <span class="ml-1 text-[10px] px-1.5 py-0.5 rounded ${u.role === 'admin' ? 'bg-brand-100 text-brand-700' : 'bg-slate-100 text-slate-600'}">${u.role === 'admin' ? 'ผู้ดูแล' : 'พนักงาน'}</span></div>
+                        <div class="flex gap-1.5 shrink-0">
+                            <button onclick="changePass('${esc(u.username)}')" class="px-2.5 py-1.5 rounded-lg bg-slate-100 text-slate-700 text-xs font-semibold active:scale-95">เปลี่ยนรหัส</button>
+                            ${u.role === 'admin' ? '' : `<button onclick="removeUser('${esc(u.username)}')" class="px-2.5 py-1.5 rounded-lg bg-red-50 text-red-600 text-xs font-semibold active:scale-95">ลบ</button>`}
+                        </div>
+                    </div>`).join('');
+            } catch (e) { if (e.message !== 'unauthorized') showToast('โหลดรายชื่อผู้ใช้ไม่สำเร็จ: ' + e.message, 'error'); }
+        }
+        async function addUserUI() {
+            const u = document.getElementById('new-user').value.trim();
+            const p = document.getElementById('new-pass').value;
+            try {
+                await api('addUser', { newUser: u, newPass: p });
+                document.getElementById('new-user').value = ''; document.getElementById('new-pass').value = '';
+                showToast('เพิ่มผู้ใช้ ' + u.toLowerCase() + ' แล้ว', 'success');
+                loadUsers();
+            } catch (e) { showToast(e.message, 'error'); }
+        }
+        async function removeUser(u) {
+            if (!confirm('ลบผู้ใช้ ' + u + ' ?')) return;
+            try { await api('deleteUser', { target: u }); showToast('ลบผู้ใช้ ' + u + ' แล้ว', 'info'); loadUsers(); }
+            catch (e) { showToast(e.message, 'error'); }
+        }
+        async function changePass(u) {
+            const p = prompt('ตั้งรหัสผ่านใหม่ให้ ' + u + ' (อย่างน้อย 4 ตัว)');
+            if (!p) return;
+            try {
+                await api('setPassword', { target: u, newPass: p });
+                if (u.toLowerCase() === authUser.toLowerCase()) { forceLogout('เปลี่ยนรหัสผ่านแล้ว กรุณาเข้าสู่ระบบใหม่'); return; }
+                showToast('เปลี่ยนรหัสผ่านของ ' + u + ' แล้ว', 'success'); loadUsers();
+            } catch (e) { showToast(e.message, 'error'); }
+        }
+
         async function api(action, payload = {}) {
             const res = await fetch(APPS_SCRIPT_URL, {
                 method: 'POST',
                 headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-                body: JSON.stringify({ action, room: currentRoom, ...payload })
+                body: JSON.stringify({ action, room: currentRoom, token: authToken, ...payload })
             });
             const data = await res.json();
-            if (!data.ok) throw new Error(data.error || 'server error');
+            if (!data.ok) {
+                if (data.error === 'unauthorized' && action !== 'login') { forceLogout('หมดเวลาหรือถูกเปลี่ยนสิทธิ์ กรุณาเข้าสู่ระบบใหม่'); }
+                throw new Error(data.error || 'server error');
+            }
             return data;
         }
 
@@ -692,6 +828,7 @@
                     document.getElementById('feedback-empty').classList.remove('hidden');
                 }
             } catch (e) {
+                if (e.message === 'unauthorized') return;
                 console.error(e);
                 setSyncStatus('error', 'เชื่อมต่อ Google Sheets ไม่ได้');
             }
@@ -701,6 +838,7 @@
             if (!backendOk) { setSyncStatus('error', 'ยังไม่ได้ตั้งค่า APPS_SCRIPT_URL'); return; }
             db = true; currentUser = true;
             subscribeToRoom(currentRoom);
+            clearInterval(pollTimer);
             pollTimer = setInterval(() => poll(false), 2500);
         }
         function subscribeToRoom(roomName) {
@@ -834,7 +972,7 @@
             currentTab = tabName;
             
             // Hide all sections
-            ['import', 'scan', 'report'].forEach(t => {
+            ['import', 'scan', 'report', 'users'].forEach(t => {
                 document.getElementById(`tab-${t}`).classList.add('hidden');
                 const navBtn = document.getElementById(`nav-${t}`);
                 navBtn.classList.remove('text-brand-600', 'font-semibold');
@@ -859,6 +997,7 @@
             if (tabName === 'report') {
                 renderReportTab();
             }
+            if (tabName === 'users') loadUsers();
         }
 
         let toastTimeout = null;
@@ -1838,11 +1977,26 @@
         window.exportReportExcel = exportReportExcel;
         window.confirmResetCounts = confirmResetCounts;
         window.openRoomModal = openRoomModal;
+        window.doLogin = doLogin; window.logout = logout; window.addUserUI = addUserUI;
+        window.removeUser = removeUser; window.changePass = changePass;
 
         // Initialize App & Real-time Sync
-        window.addEventListener('DOMContentLoaded', () => {
+        window.addEventListener('DOMContentLoaded', async () => {
             updateSoundUI();
-            initFirebase();
+            document.getElementById('login-pass').addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
+            document.getElementById('login-user').addEventListener('keydown', e => { if (e.key === 'Enter') document.getElementById('login-pass').focus(); });
+            if (!backendOk) { showLogin('ยังไม่ได้ตั้งค่า APPS_SCRIPT_URL ในไฟล์'); return; }
+            if (authToken) {
+                try {
+                    const d = await api('me');
+                    authUser = d.username; authRole = d.role;
+                    startApp();
+                    return;
+                } catch (e) {
+                    if (e instanceof TypeError) { showLogin('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ ลองรีเฟรชหน้านี้อีกครั้ง'); return; }
+                }
+            }
+            showLogin('');
         });
     </script>
 </body>
