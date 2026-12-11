@@ -195,18 +195,18 @@
                     </p>
                     <div class="mt-2.5 grid grid-cols-3 gap-1.5 text-[11px] bg-slate-50 p-2.5 rounded-xl border border-slate-200/80">
                         <div class="bg-white p-2 rounded-lg border border-slate-100 text-center">
-                            <span class="inline-block px-1.5 py-0.5 rounded bg-brand-100 text-brand-700 font-bold font-mono mb-1">คอลัมน์ B</span>
+                            <span class="inline-block px-1.5 py-0.5 rounded bg-brand-100 text-brand-700 font-bold font-mono mb-1">คอลัมน์ A</span>
                             <div class="font-semibold text-slate-800">Product</div>
                             <div class="text-[10px] text-slate-400">รหัสบาร์โค้ด</div>
                         </div>
                         <div class="bg-white p-2 rounded-lg border border-slate-100 text-center">
-                            <span class="inline-block px-1.5 py-0.5 rounded bg-brand-100 text-brand-700 font-bold font-mono mb-1">คอลัมน์ C</span>
+                            <span class="inline-block px-1.5 py-0.5 rounded bg-brand-100 text-brand-700 font-bold font-mono mb-1">คอลัมน์ B</span>
                             <div class="font-semibold text-slate-800">ชื่อสินค้า</div>
                             <div class="text-[10px] text-slate-400">รายละเอียด</div>
                         </div>
                         <div class="bg-white p-2 rounded-lg border border-slate-100 text-center">
-                            <span class="inline-block px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 font-bold font-mono mb-1">คอลัมน์ E</span>
-                            <div class="font-semibold text-slate-800">Stock คงเหลือ</div>
+                            <span class="inline-block px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 font-bold font-mono mb-1">คอลัมน์ C</span>
+                            <div class="font-semibold text-slate-800">จำนวนสินค้า</div>
                             <div class="text-[10px] text-slate-400">จำนวนในระบบ</div>
                         </div>
                     </div>
@@ -1058,7 +1058,7 @@
                     const firstSheetName = workbook.SheetNames[0];
                     const worksheet = workbook.Sheets[firstSheetName];
                     
-                    // Read as 2D array so Column A=0, Column B=1, Column C=2, Column D=3, Column E=4
+                    // Read as 2D array so Column A=0, Column B=1, Column C=2
                     const matrixRows = XLSX.utils.sheet_to_json(worksheet, { header: 1, defval: "" });
 
                     if (matrixRows.length === 0) {
@@ -1084,12 +1084,12 @@
                 if (!Array.isArray(row)) return;
 
                 // Strictly map columns:
-                // Column B (index 1) = Product / Barcode
-                // Column C (index 2) = ชื่อสินค้า (Product Name)
-                // Column E (index 4) = จำนวนสินค้าคงเหลือใน Stock (System Qty)
-                const rawBarcode = row[1] !== undefined ? String(row[1]).trim() : '';
-                const rawName = row[2] !== undefined ? String(row[2]).trim() : '';
-                const rawQty = row[4] !== undefined ? row[4] : '';
+                // Column A (index 0) = Product / Barcode
+                // Column B (index 1) = ชื่อสินค้า (Product Name)
+                // Column C (index 2) = จำนวนสินค้า (System Qty)
+                const rawBarcode = row[0] !== undefined ? String(row[0]).trim() : '';
+                const rawName = row[1] !== undefined ? String(row[1]).trim() : '';
+                const rawQty = row[2] !== undefined ? row[2] : '';
 
                 if (!rawBarcode) return;
 
@@ -1108,7 +1108,7 @@
                     return; // Skip header row
                 }
 
-                // Parse numeric stock quantity from Column E
+                // Parse numeric stock quantity from Column C
                 const cleanedQtyStr = String(rawQty).replace(/,/g, '').trim();
                 const parsedQty = cleanedQtyStr === '' ? 0 : (parseInt(cleanedQtyStr, 10) || 0);
 
@@ -1127,7 +1127,7 @@
             });
 
             if (validCount === 0) {
-                showToast('ไม่พบข้อมูลรหัสสินค้าในคอลัมน์ B กรุณาตรวจสอบไฟล์', 'error');
+                showToast('ไม่พบข้อมูลรหัสสินค้าในคอลัมน์ A กรุณาตรวจสอบไฟล์', 'error');
                 return;
             }
 
@@ -1155,29 +1155,29 @@
         }
 
         async function loadDemoData() {
-            // Matrix matching Columns A (No), B (Product/Barcode), C (ชื่อสินค้า), D (หน่วย), E (จำนวนคงเหลือใน Stock)
+            // Columns A (Product/Barcode), B (ชื่อสินค้า), C (จำนวนสินค้า)
             const demoMatrix = [
-                ['ลำดับ', 'Product (บาร์โค้ด)', 'ชื่อสินค้า', 'หน่วย', 'จำนวนคงเหลือใน Stock'],
-                [1, '8850999320015', 'น้ำดื่มคริสตัล 600 มล.', 'ขวด', 10],
-                [2, '8851959132012', 'เลย์ รสมันฝรั่งแท้ 48 กรัม', 'ซอง', 5],
-                [3, '8850123456789', 'กาแฟกระป๋อง เบอร์ดี้ โรบัสต้า', 'กระป๋อง', 24],
-                [4, '8858891300117', 'บะหมี่กึ่งสำเร็จรูป มาม่าต้มยำกุ้ง', 'ซอง', 30],
-                [5, '123456', 'สินค้าทดสอบสั้น (รหัส 123456)', 'ชิ้น', 3]
+                ['Product (บาร์โค้ด)', 'ชื่อสินค้า', 'จำนวนสินค้า'],
+                ['8850999320015', 'น้ำดื่มคริสตัล 600 มล.', 10],
+                ['8851959132012', 'เลย์ รสมันฝรั่งแท้ 48 กรัม', 5],
+                ['8850123456789', 'กาแฟกระป๋อง เบอร์ดี้ โรบัสต้า', 24],
+                ['8858891300117', 'บะหมี่กึ่งสำเร็จรูป มาม่าต้มยำกุ้ง', 30],
+                ['123456', 'สินค้าทดสอบสั้น (รหัส 123456)', 3]
             ];
             await processImportedMatrix(demoMatrix);
         }
 
         function downloadTemplate() {
-            // Exact Column Layout: Col A = No, Col B = Product, Col C = ชื่อสินค้า, Col D = หน่วย, Col E = จำนวนคงเหลือใน Stock
+            // Exact Column Layout: Col A = Product, Col B = ชื่อสินค้า, Col C = จำนวนสินค้า
             const wsData = [
-                ['ลำดับ (A)', 'Product (คอลัมน์ B)', 'ชื่อสินค้า (คอลัมน์ C)', 'หน่วย (D)', 'จำนวนคงเหลือใน Stock (คอลัมน์ E)'],
-                [1, '8850999320015', 'น้ำดื่มคริสตัล 600 มล.', 'ขวด', 10],
-                [2, '8851959132012', 'เลย์ รสมันฝรั่งแท้ 48 กรัม', 'ซอง', 5],
-                [3, '8850123456789', 'กาแฟกระป๋อง เบอร์ดี้ โรบัสต้า', 'กระป๋อง', 24]
+                ['Product (คอลัมน์ A)', 'ชื่อสินค้า (คอลัมน์ B)', 'จำนวนสินค้า (คอลัมน์ C)'],
+                ['8850999320015', 'น้ำดื่มคริสตัล 600 มล.', 10],
+                ['8851959132012', 'เลย์ รสมันฝรั่งแท้ 48 กรัม', 5],
+                ['8850123456789', 'กาแฟกระป๋อง เบอร์ดี้ โรบัสต้า', 24]
             ];
             const wb = XLSX.utils.book_new();
             const ws = XLSX.utils.aoa_to_sheet(wsData);
-            ws['!cols'] = [{ wch: 12 }, { wch: 22 }, { wch: 35 }, { wch: 12 }, { wch: 28 }];
+            ws['!cols'] = [{ wch: 22 }, { wch: 35 }, { wch: 22 }];
             XLSX.utils.book_append_sheet(wb, ws, 'StockTemplate');
             XLSX.writeFile(wb, 'Template_Stock_Col_B_C_E.xlsx');
         }
@@ -1220,7 +1220,7 @@
                 badge.textContent = 'ยังไม่มีข้อมูล';
                 badge.className = 'px-2.5 py-0.5 rounded-full text-xs font-medium bg-slate-100 text-slate-600';
                 goScanBtn.classList.add('hidden');
-                listEl.innerHTML = `<div class="p-8 text-center text-slate-400 text-xs">ยังไม่มีข้อมูลสินค้า กรุณาอัปโหลดไฟล์ Excel (คอลัมน์ B, C, E) หรือกด "ใช้ข้อมูลจำลอง"</div>`;
+                listEl.innerHTML = `<div class="p-8 text-center text-slate-400 text-xs">ยังไม่มีข้อมูลสินค้า กรุณาอัปโหลดไฟล์ Excel (คอลัมน์ A, B, C) หรือกด "ใช้ข้อมูลจำลอง"</div>`;
             }
         }
         async function processScannedBarcode(barcode) {
